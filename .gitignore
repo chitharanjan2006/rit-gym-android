@@ -4,3 +4,5 @@ android
 .env
 server/.wa-auth
 .DS_Store
+
+.env.production
