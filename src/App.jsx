@@ -233,23 +233,14 @@ export default function App() {
       return;
     }
 
-    if (import.meta.env.PROD) {
-      try {
-        const r = await fetchWithTimeout(`${apiBase}/app-version`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500);
-        const info = await r.json().catch(() => ({}));
-        if (info.buildId && currentBuildId !== 'dev' && info.buildId !== currentBuildId) {
-          notify('New version ready — updating…');
-          setTimeout(() => window.location.reload(), 900);
-        } else if (manual) {
-          notify('App is already up to date');
-        }
-      } catch {
-        if (manual) notify('Could not reach update server');
-      }
-    } else if (manual) {
-      notify('Auto-update is active on mobile APK & live builds');
-    }
-  };
+   if (import.meta.env.PROD) {
+  if (manual) {
+    notify('Web app is running. Refresh to check for updates.');
+  }
+} else if (manual) {
+  notify('Auto-update is active on mobile APK & live builds');
+}
+};
 
   useEffect(() => {
     const bootTimer = setTimeout(() => { checkLiveUpdate(false); }, 5000);
