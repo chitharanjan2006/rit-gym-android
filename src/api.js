@@ -5,11 +5,12 @@ const isWebBrowser = typeof window !== 'undefined' && !isCapacitorNative;
 const isViteDev = isWebBrowser && window.location?.port === '5173';
 const LAN_FALLBACK_API = 'http://192.168.1.7:5001/api';
 
-const DEFAULT_API = isWebBrowser
-  ? (isViteDev
-      ? (import.meta.env?.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:5001/api`)
-      : `${window.location.origin}/api`)
-  : (import.meta.env?.VITE_API_URL || LAN_FALLBACK_API);
+const DEFAULT_API = import.meta.env?.VITE_API_URL
+  || (isWebBrowser
+    ? (isViteDev
+        ? `${window.location.protocol}//${window.location.hostname}:5001/api`
+        : 'https://rit-gym-android.onrender.com/api')
+    : LAN_FALLBACK_API);
 
 export const NGROK_HEADERS = { 'ngrok-skip-browser-warning': '1' };
 
@@ -17,7 +18,7 @@ let sessionWorkingBase = '';
 
 export function getApiBaseUrl() {
   if (isWebBrowser && !isViteDev) {
-    return `${window.location.origin}/api`;
+    return DEFAULT_API;
   }
   const saved = localStorage.getItem('ritMobileApiUrl');
   if (
