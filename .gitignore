@@ -1,0 +1,6 @@
+node_modules
+dist
+android
+.env
+server/.wa-auth
+.DS_Store

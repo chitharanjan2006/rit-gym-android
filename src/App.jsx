@@ -1,0 +1,1797 @@
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
+  CircleUserRound, ClipboardList, Clock3, Crown, Dumbbell, KeyRound, LayoutDashboard, Loader2,
+  LogOut, Menu, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
+} from 'lucide-react';
+import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
+import { dateDiff, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
+import {
+  AttendancePage, ClientTable, ConfirmModal, Modal, NotificationsPage, ProfilePage,
+  StatusPill, WorkoutPage,
+} from './components/Shared';
+import {
+  ClientDashboard, ClientFormModal, ClientMembership, MembershipPage,
+  MyTrainer, OwnerDashboard, PlanFormModal, ProfileEditModal, TrainerDashboard,
+  TrainerFormModal, WhatsAppFollowUpModal, WorkoutFormModal, WorkoutProgressModal,
+} from './components/Portals';
+import { DietAlertModal, DietFormModal, DietPage, playDietAlertSound } from './components/Diet';
+
+const AiCoachPage = lazy(() => import('./components/AiCoach').then((m) => ({ default: m.AiCoachPage })));
+const PremiumHubPage = lazy(() => import('./components/PremiumHub').then((m) => ({ default: m.PremiumHubPage })));
+const MisReportsPage = lazy(() => import('./components/MisReports').then((m) => ({ default: m.MisReportsPage })));
+const AutoMessagesPage = lazy(() => import('./components/AutoMessages').then((m) => ({ default: m.AutoMessagesPage })));
+const SuperAdminPage = lazy(() => import('./components/SuperAdmin').then((m) => ({ default: m.SuperAdminPage })));
+
+export default function App() {
+  const [token, setToken] = useState(localStorage.getItem('ritMobileToken') || '');
+  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('ritMobileUser') || 'null'));
+  const [page, setPage] = useState(() =>
+    JSON.parse(localStorage.getItem('ritMobileUser') || 'null')?.role === 'superadmin' ? 'Command Center' : 'Dashboard'
+  );
+  const [publicConfig, setPublicConfig] = useState({
+    maintenanceMode: false,
+    maintenanceMessage: '',
+    bannerActive: false,
+    bannerText: '',
+    features: { allowGymHub: true, allowAiCoach: true, allowAttendanceCheckIn: true },
+  });
+  const [vaultEmail, setVaultEmail] = useState('');
+  const [vaultPassword, setVaultPassword] = useState('');
+  const [vaultKey, setVaultKey] = useState('');
+  const [vaultError, setVaultError] = useState('');
+  const logoTapsRef = useRef({ count: 0, lastAt: 0 });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileMenu, setProfileMenu] = useState(false);
+
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const [summary, setSummary] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [plans, setPlans] = useState([]);
+  const [attendance, setAttendance] = useState([]);
+  const [workouts, setWorkouts] = useState([]);
+  const [diets, setDiets] = useState([]);
+  const [dietLogs, setDietLogs] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [whatsappData, setWhatsappData] = useState({ queue: [], followups: [], templates: [], automated: false });
+  const [gymWhatsapp, setGymWhatsapp] = useState('');
+  const [waTarget, setWaTarget] = useState(null);
+
+  const [dueAlertMeal, setDueAlertMeal] = useState(null);
+  const alertedMealsRef = useRef(new Set());
+  const lastOtaCheckAtRef = useRef(0);
+
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('All');
+  const [modal, setModal] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+  const [toast, setToast] = useState('');
+  const [apiInput, setApiInput] = useState(getApiBaseUrl());
+  const [apiTestStatus, setApiTestStatus] = useState('');
+
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2800);
+  };
+
+  const clearSession = () => {
+    localStorage.removeItem('ritMobileToken');
+    localStorage.removeItem('ritMobileUser');
+    localStorage.removeItem('ritMobileSuperBackup');
+    setToken('');
+    setUser(null);
+    setSummary(null);
+    setUsers([]);
+    setPlans([]);
+    setAttendance([]);
+    setWorkouts([]);
+    setDiets([]);
+    setDietLogs([]);
+    setNotifications([]);
+    setUnreadCount(0);
+    setWhatsappData({ queue: [], followups: [], automated: false });
+    setGymWhatsapp('');
+    setWaTarget(null);
+    setDueAlertMeal(null);
+    alertedMealsRef.current.clear();
+    setPage('Dashboard');
+    setProfileMenu(false);
+    setConfirmState(null);
+  };
+
+  const requestLogout = () => {
+    setProfileMenu(false);
+    setMobileOpen(false);
+    setConfirmState({
+      title: 'Sign out',
+      message: `Are you sure you want to sign out of ${user?.name || 'your account'}?`,
+      confirmLabel: 'Sign out',
+      danger: false,
+      onConfirm: clearSession,
+    });
+  };
+
+  const loadData = async (activeToken = token) => {
+    if (!activeToken) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      let role = user?.role;
+      if (!role) {
+        const meRes = await apiRequest('/auth/me', activeToken);
+        role = meRes.user?.role;
+        setUser(meRes.user);
+        localStorage.setItem('ritMobileUser', JSON.stringify(meRes.user));
+      }
+
+      if (role === 'owner' || role === 'superadmin') {
+        const b = await apiRequest('/owner/bootstrap', activeToken);
+        if (b.publicConfig) setPublicConfig(b.publicConfig);
+        setUser(b.user);
+        localStorage.setItem('ritMobileUser', JSON.stringify(b.user));
+        setSummary(b.summary);
+        setUsers(b.users || []);
+        setPlans(b.plans || []);
+        setAttendance(b.attendance || []);
+        setWorkouts([]);
+        setDiets([]);
+        setDietLogs([]);
+        setNotifications(b.notifications || []);
+        setUnreadCount(b.unreadCount || 0);
+        setWhatsappData(b.whatsappData || { queue: [], followups: [], automated: false });
+      } else if (role === 'trainer') {
+        const tRes = await apiRequest('/trainer/summary', activeToken);
+        if (tRes.publicConfig) setPublicConfig(tRes.publicConfig);
+        setUser(tRes.user);
+        localStorage.setItem('ritMobileUser', JSON.stringify(tRes.user));
+        setUsers(tRes.clients || []);
+        setWorkouts(tRes.workouts || []);
+        setDiets(tRes.diets || []);
+        setDietLogs(tRes.dietLogs || []);
+        setAttendance([...(tRes.myAttendance || []), ...(tRes.clientAttendance || [])].sort(
+          (a, b) => new Date(b.checkIn) - new Date(a.checkIn)
+        ));
+        setNotifications(tRes.notifications || []);
+        setUnreadCount(tRes.unreadCount || 0);
+      } else {
+        const cRes = await apiRequest('/client/summary', activeToken);
+        if (cRes.publicConfig) setPublicConfig(cRes.publicConfig);
+        setUser(cRes.user);
+        localStorage.setItem('ritMobileUser', JSON.stringify(cRes.user));
+        setGymWhatsapp(cRes.gymWhatsapp || '');
+        setAttendance(cRes.attendance || []);
+        setWorkouts(cRes.workouts || []);
+        setDiets(cRes.diets || []);
+        setDietLogs(cRes.dietLogs || []);
+        setNotifications(cRes.notifications || []);
+        setUnreadCount(cRes.unreadCount || 0);
+      }
+    } catch (err) {
+      if (/sign in|expired/i.test(err.message)) {
+        clearSession();
+      } else {
+        setErrorMsg(err.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWithTimeout(`${getApiBaseUrl()}/system/public-config`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500)
+      .then((r) => r.json())
+      .then((cfg) => { if (cfg) setPublicConfig(cfg); })
+      .catch(() => {});
+    if (window.location.search.includes('superadmin=1') || window.location.hash === '#superadmin') {
+      setVaultError('');
+      setModal('superVault');
+    }
+    const onKey = (e) => {
+      if (e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setVaultError('');
+        setModal('superVault');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (token) loadData(token);
+  }, [token]);
+
+  const checkLiveUpdate = async (manual = false) => {
+    const now = Date.now();
+    if (!manual && now - lastOtaCheckAtRef.current < 90_000) return;
+    lastOtaCheckAtRef.current = now;
+
+    const apiBase = getApiBaseUrl();
+    const currentBuildId = getCurrentAppBuildId();
+    const livePlugin = window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.LiveUpdate;
+
+    if (livePlugin) {
+      try {
+        if (manual) notify('Checking for app update…');
+        const res = await livePlugin.syncFromServer({ apiBaseUrl: apiBase, currentBuildId });
+        if (res?.updated) {
+          notify('App updated to latest version!');
+        } else if (manual) {
+          notify(res?.error ? `Update check failed: ${res.error}` : 'Mobile app is already up to date');
+        }
+      } catch {
+        if (manual) notify('Could not reach update server');
+      }
+      return;
+    }
+
+    if (import.meta.env.PROD) {
+      try {
+        const r = await fetchWithTimeout(`${apiBase}/app-version`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500);
+        const info = await r.json().catch(() => ({}));
+        if (info.buildId && currentBuildId !== 'dev' && info.buildId !== currentBuildId) {
+          notify('New version ready — updating…');
+          setTimeout(() => window.location.reload(), 900);
+        } else if (manual) {
+          notify('App is already up to date');
+        }
+      } catch {
+        if (manual) notify('Could not reach update server');
+      }
+    } else if (manual) {
+      notify('Auto-update is active on mobile APK & live builds');
+    }
+  };
+
+  useEffect(() => {
+    const bootTimer = setTimeout(() => { checkLiveUpdate(false); }, 5000);
+    const intervalId = setInterval(() => { checkLiveUpdate(false); }, 5 * 60 * 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkLiveUpdate(false);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearTimeout(bootTimer);
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  // Poll WhatsApp QR / connection status while owner is linking device
+  useEffect(() => {
+    const status = whatsappData?.session?.status;
+    if (!token || user?.role !== 'owner' || !['connecting', 'qr'].includes(status)) return undefined;
+    const id = setInterval(async () => {
+      try {
+        const session = await apiRequest('/whatsapp/session', token);
+        setWhatsappData((prev) => ({
+          ...prev,
+          session,
+          automated: session.status === 'connected' || prev.mode === 'cloud_api' || prev.mode === 'webhook',
+        }));
+        if (session.status === 'connected') {
+          notify(`WhatsApp connected (+${session.connectedPhone || 'linked'})`);
+          loadData(token);
+        }
+      } catch {
+        // ignore transient polling error
+      }
+    }, 2500);
+    return () => clearInterval(id);
+  }, [token, user?.role, whatsappData?.session?.status]);
+
+  // Smart timeout-based meal alert check (avoids 1-second root App re-renders)
+  useEffect(() => {
+    if (!token || user?.role !== 'client' || !diets.length) return undefined;
+    let timerId;
+
+    const checkMeals = () => {
+      const nowMs = Date.now();
+      const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+      let nextDelayMs = 60_000;
+
+      for (const d of diets) {
+        if (d.active === false || d.confirmedToday) continue;
+        const state = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs);
+        const alertKey = `${d._id}:${todayKey}`;
+        if (state.status === 'due' && !alertedMealsRef.current.has(alertKey)) {
+          alertedMealsRef.current.add(alertKey);
+          playDietAlertSound();
+          setDueAlertMeal(d);
+          const now = new Date(nowMs);
+          const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          apiRequest('/diets/sync-reminders', token, {
+            method: 'POST',
+            body: JSON.stringify({ currentHHmm: hhmm }),
+          })
+            .then((res) => {
+              setNotifications(res.notifications || []);
+              setUnreadCount(res.unreadCount || 0);
+            })
+            .catch(() => {});
+          break;
+        }
+        if (state.status === 'upcoming' && state.diffSec > 0) {
+          nextDelayMs = Math.min(nextDelayMs, state.diffSec * 1000 + 250);
+        }
+      }
+      timerId = setTimeout(checkMeals, Math.max(1000, nextDelayMs));
+    };
+
+    checkMeals();
+    return () => clearTimeout(timerId);
+  }, [diets, token, user?.role]);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setLoginError('');
+    try {
+      const d = await apiRequest('/auth/login', '', {
+        method: 'POST',
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+      });
+      localStorage.setItem('ritMobileToken', d.token);
+      localStorage.setItem('ritMobileUser', JSON.stringify(d.user));
+      localStorage.removeItem('ritMobileSuperBackup');
+      setToken(d.token);
+      setUser(d.user);
+      setPage(d.user?.role === 'superadmin' ? 'Command Center' : 'Dashboard');
+      setLoginPassword('');
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVaultUnlock = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setVaultError('');
+    try {
+      const d = await apiRequest('/superadmin/unlock', '', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: vaultEmail.trim(),
+          password: vaultPassword,
+          accessKey: vaultKey.trim(),
+        }),
+      });
+      localStorage.setItem('ritMobileToken', d.token);
+      localStorage.setItem('ritMobileUser', JSON.stringify(d.user));
+      localStorage.removeItem('ritMobileSuperBackup');
+      setToken(d.token);
+      setUser(d.user);
+      setPage('Command Center');
+      setModal('');
+      setVaultPassword('');
+      setVaultKey('');
+      notify('Super Admin Vault Unlocked');
+    } catch (err) {
+      setVaultError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogoTapUnlock = () => {
+    const now = Date.now();
+    const cur = logoTapsRef.current;
+    const count = now - cur.lastAt < 1800 ? cur.count + 1 : 1;
+    logoTapsRef.current = { count, lastAt: now };
+    if (count >= 5) {
+      logoTapsRef.current = { count: 0, lastAt: 0 };
+      setVaultError('');
+      setModal('superVault');
+    }
+  };
+
+  const clients = useMemo(() => {
+    if (user?.role === 'trainer') return users;
+    return users.filter((u) => u.role === 'client');
+  }, [users, user?.role]);
+
+  const trainers = useMemo(() => users.filter((u) => u.role === 'trainer'), [users]);
+
+  const allNotices = useMemo(() => {
+    const source = user?.role === 'client' ? (user ? [user] : []) : clients;
+    return source
+      .map((c) => ({ ...c, days: dateDiff(c.expiryDate) }))
+      .filter((c) => c.days !== null && c.days <= 7);
+  }, [clients, user]);
+
+  const filteredClients = useMemo(() => {
+    const q = query.toLowerCase();
+    return clients.filter((c) => {
+      const matchesText = `${c.name} ${c.email} ${c.phone || ''} ${c.memberId || ''}`.toLowerCase().includes(q);
+      const days = dateDiff(c.expiryDate);
+      const isExpired = days !== null && days < 0;
+      const isSoon = days !== null && days >= 0 && days <= 7;
+      const matchesFilter =
+        filter === 'All' ||
+        (filter === 'Active' ? !isExpired : filter === 'Expired' ? isExpired : isSoon);
+      return matchesText && matchesFilter;
+    });
+  }, [clients, query, filter]);
+
+  const navItems = useMemo(() => {
+    if (user?.role === 'superadmin') {
+      return [
+        ['Command Center', Crown],
+        ['Dashboard', LayoutDashboard],
+        ['Clients', Users],
+        ['Trainers', UserRoundCog],
+        ['Memberships', ClipboardList],
+        ['Attendance', CalendarCheck],
+        ['MIS Reports', BarChart3],
+        ['Auto Messages', MessageCircle],
+        ['Notifications', Bell],
+        ['My Profile', CircleUserRound],
+      ];
+    }
+    if (user?.role === 'owner') {
+      return [
+        ['Dashboard', LayoutDashboard],
+        ['Clients', Users],
+        ['Trainers', UserRoundCog],
+        ['Memberships', ClipboardList],
+        ['Attendance', CalendarCheck],
+        ['MIS Reports', BarChart3],
+        ['Auto Messages', MessageCircle],
+        ['Notifications', Bell],
+        ['My Profile', CircleUserRound],
+      ];
+    }
+    if (user?.role === 'trainer') {
+      return [
+        ['Dashboard', LayoutDashboard],
+        ['Clients', Users],
+        ['Diet', Utensils],
+        ['Workouts', Dumbbell],
+        ['Notifications', Bell],
+        ['My Profile', CircleUserRound],
+      ];
+    }
+    const clientItems = [
+      ['Dashboard', LayoutDashboard],
+      ['Diet', Utensils],
+      ['Membership', ShieldCheck],
+      ['Trainer', UserRoundCog],
+      ['Workouts', Dumbbell],
+    ];
+    if (publicConfig?.features?.allowAiCoach !== false) {
+      clientItems.push(['AI Coach', Sparkles]);
+    }
+    if (publicConfig?.features?.allowGymHub !== false) {
+      clientItems.push(['Gym Hub', Trophy]);
+    }
+    clientItems.push(['Notifications', Bell], ['My Profile', CircleUserRound]);
+    return clientItems;
+  }, [user?.role, publicConfig]);
+
+  const bottomTabs = useMemo(() => {
+    if (user?.role === 'superadmin') {
+      return [
+        ['Command Center', 'Master', Crown],
+        ['Dashboard', 'Home', LayoutDashboard],
+        ['Clients', 'Clients', Users],
+        ['MIS Reports', 'Reports', BarChart3],
+        ['Auto Messages', 'Auto', MessageCircle],
+      ];
+    }
+    if (user?.role === 'owner') {
+      return [
+        ['Dashboard', 'Home', LayoutDashboard],
+        ['Clients', 'Clients', Users],
+        ['Trainers', 'Trainers', UserRoundCog],
+        ['Attendance', 'Attend', CalendarCheck],
+        ['Notifications', 'Alerts', Bell],
+      ];
+    }
+    if (user?.role === 'trainer') {
+      return [
+        ['Dashboard', 'Home', LayoutDashboard],
+        ['Clients', 'Clients', Users],
+        ['Diet', 'Diet', Utensils],
+        ['Workouts', 'Workouts', Dumbbell],
+        ['Notifications', 'Alerts', Bell],
+      ];
+    }
+    return [
+      ['Dashboard', 'Home', LayoutDashboard],
+      ['Diet', 'Diet', Utensils],
+      ['AI Coach', 'AI', Sparkles],
+      ['Workouts', 'Workouts', Dumbbell],
+      ['Notifications', 'Alerts', Bell],
+    ];
+  }, [user?.role]);
+
+  const saveClient = async (form, id) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      if (id) {
+        await apiRequest(`/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+        notify('Client updated');
+      } else {
+        const res = await apiRequest('/users', token, {
+          method: 'POST',
+          body: JSON.stringify({ ...form, role: 'client' }),
+        });
+        notify(`Client added · Member ID ${res.user.memberId}`);
+      }
+      setModal('');
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveTrainer = async (form, id) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      if (id) {
+        await apiRequest(`/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+        notify('Trainer updated');
+      } else {
+        const res = await apiRequest('/users', token, {
+          method: 'POST',
+          body: JSON.stringify({ ...form, role: 'trainer' }),
+        });
+        notify(`Trainer added · Trainer ID ${res.user.trainerCode}`);
+      }
+      setModal('');
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDeleteUser = (target) => {
+    setConfirmState({
+      title: `Delete ${target.role}`,
+      message: `Are you sure you want to delete ${target.name}?`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await apiRequest(`/users/${target._id}`, token, { method: 'DELETE' });
+          setConfirmState(null);
+          notify(`${target.name} deleted`);
+          await loadData();
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const savePlan = async (form, id) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      if (id) {
+        await apiRequest(`/plans/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+        notify('Plan updated');
+      } else {
+        await apiRequest('/plans', token, { method: 'POST', body: JSON.stringify(form) });
+        notify('Plan created');
+      }
+      setModal('');
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDeletePlan = (plan) => {
+    setConfirmState({
+      title: 'Delete membership plan',
+      message: `Delete the "${plan.name}" plan?`,
+      confirmLabel: 'Delete plan',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await apiRequest(`/plans/${plan._id}`, token, { method: 'DELETE' });
+          setConfirmState(null);
+          notify(`${plan.name} deleted`);
+          await loadData();
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const saveWorkout = async (form) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      await apiRequest('/workouts', token, { method: 'POST', body: JSON.stringify(form) });
+      setModal('');
+      notify('Workout plan created');
+      await loadData();
+      return true;
+    } catch (err) {
+      setErrorMsg(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveWorkoutProgress = async (id, form) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      await apiRequest(`/workouts/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+      setModal('');
+      setSelected(null);
+      notify('Workout progress updated');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDeleteWorkout = (w) => {
+    setConfirmState({
+      title: 'Delete workout plan',
+      message: `Delete workout "${w.title}"?`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await apiRequest(`/workouts/${w._id}`, token, { method: 'DELETE' });
+          setConfirmState(null);
+          notify('Workout deleted');
+          await loadData();
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const saveDiet = async (form, id) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      if (id) {
+        await apiRequest(`/diets/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+        notify('Diet meal updated');
+      } else {
+        await apiRequest('/diets', token, { method: 'POST', body: JSON.stringify(form) });
+        notify('Diet timer scheduled');
+      }
+      setModal('');
+      setSelected(null);
+      await loadData();
+      return true;
+    } catch (err) {
+      setErrorMsg(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDeleteDiet = (d) => {
+    setConfirmState({
+      title: 'Delete diet meal',
+      message: `Delete "${d.mealName}" scheduled at ${d.scheduledTime}?`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await apiRequest(`/diets/${d._id}`, token, { method: 'DELETE' });
+          setConfirmState(null);
+          notify('Diet meal deleted');
+          await loadData();
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const confirmMealTaken = async (meal) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest(`/diets/${meal._id}/confirm`, token, { method: 'POST' });
+      setDueAlertMeal(null);
+      notify(res.message);
+      if (!res.trainerWhatsappSent && res.trainerWhatsappUrl) {
+        openWhatsAppUrl(res.trainerWhatsappUrl);
+      }
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProfile = async (form, id) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      if (id === user?._id) {
+        await apiRequest('/auth/me', token, { method: 'PATCH', body: JSON.stringify(form) });
+      } else {
+        await apiRequest(`/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
+      }
+      setModal('');
+      setSelected(null);
+      notify('Profile updated');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOwnerIdAttendance = async (role, code) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest('/attendance/id', token, {
+        method: 'POST',
+        body: JSON.stringify({ role, code, action: 'auto' }),
+      });
+      notify(res.message);
+      await loadData();
+      return { ok: true, ...res };
+    } catch (err) {
+      return {
+        ok: false,
+        blocked: Boolean(err.data?.blocked) || err.status === 403,
+        message: err.message,
+        user: err.data?.user || null,
+      };
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMarkAttendance = async (userId, action) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest('/attendance/mark', token, {
+        method: 'POST',
+        body: JSON.stringify({ userId, action }),
+      });
+      notify(res.message);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const syncNotifications = async () => {
+    setBusy(true);
+    try {
+      const res = await apiRequest('/notifications/sync', token, { method: 'POST' });
+      setNotifications(res.notifications || []);
+      setUnreadCount(res.unreadCount || 0);
+      if (user?.role === 'owner') {
+        const waRes = await apiRequest('/whatsapp/followups', token);
+        setWhatsappData(waRes || { queue: [], followups: [], automated: false });
+      }
+      notify('Notifications synced');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openWhatsAppFollowUp = (client, item = null) => {
+    const matchedItem = item || (whatsappData.queue || []).find((q) => String(q.client?._id) === String(client?._id)) || null;
+    setWaTarget({ client, item: matchedItem });
+    setModal('whatsapp');
+  };
+
+  const syncWhatsApp = async () => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const waRes = await apiRequest('/whatsapp/sync', token, { method: 'POST' });
+      setWhatsappData(waRes || { queue: [], followups: [], automated: false });
+      notify('WhatsApp follow-ups synced');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connectWhatsAppSession = async () => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const session = await apiRequest('/whatsapp/session/connect', token, { method: 'POST' });
+      setWhatsappData((prev) => ({ ...prev, session }));
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnectWhatsAppSession = async () => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const session = await apiRequest('/whatsapp/session/disconnect', token, { method: 'POST' });
+      setWhatsappData((prev) => ({
+        ...prev,
+        session,
+        automated: prev.mode === 'cloud_api' || prev.mode === 'webhook',
+      }));
+      notify('WhatsApp disconnected');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendWhatsAppFollowUp = async (payload) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest('/whatsapp/send', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.channel === 'wa_link' && res.waUrl) {
+        openWhatsAppUrl(res.waUrl);
+      }
+      setModal('');
+      setWaTarget(null);
+      notify(res.message || 'WhatsApp follow-up logged');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const markOneRead = async (id) => {
+    try {
+      await apiRequest(`/notifications/${id}/read`, token, { method: 'PATCH' });
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const markAllRead = async () => {
+    setBusy(true);
+    try {
+      await apiRequest('/notifications/read-all', token, { method: 'PATCH' });
+      notify('All notifications marked as read');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendOwnerMessage = async (payload) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest('/notifications/send', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      notify(`Sent notification to ${res.count} recipient(s)`);
+      await loadData();
+      return true;
+    } catch (err) {
+      setErrorMsg(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!token || !user) {
+    return (
+      <>
+        <div className="auth-shell">
+          <div className="auth-left">
+            <div className="brand">
+              <div className="brand-mark"><Dumbbell size={22} /></div>
+              <span><span className="orange">GYM</span></span>
+            </div>
+            <div className="auth-copy">
+              <h1>Train<br /><em>stronger.</em></h1>
+              <p>Manage memberships, workouts, attendance, and progress in one place.</p>
+            </div>
+            <div className="auth-footer">© 2026 GYM</div>
+          </div>
+
+          <div className="auth-right">
+            <div className="auth-top">
+              <span><span className="orange">GYM</span></span>
+              <span className="secure"><ShieldCheck size={14} /> SECURE SIGN IN</span>
+            </div>
+            <form className="login-card glass-login" onSubmit={handleLogin}>
+              <div className="login-icon" onClick={handleLogoTapUnlock} title="GYM" style={{ cursor: 'pointer' }}>
+                <Dumbbell size={22} />
+              </div>
+              <h2>Sign in</h2>
+              {publicConfig?.maintenanceMode && (
+                <div className="error-banner" style={{ marginBottom: 12 }}>
+                  <span>{publicConfig.maintenanceMessage || 'System under maintenance.'}</span>
+                </div>
+              )}
+              <p>Sign in with your Owner, Trainer, or Client account.</p>
+              <div className="input-row">
+                <label>Email address</label>
+                <input
+                  type="email"
+                  placeholder="you@example.com"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="input-row">
+                <label>Password</label>
+                <input
+                  type="password"
+                  placeholder="Your password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                />
+              </div>
+              {loginError && <p className="error-text">{loginError}</p>}
+              <button className="btn-primary full" disabled={busy} type="submit">
+                {busy ? 'Signing in…' : 'Sign in'} <ArrowUpRight size={17} />
+              </button>
+            </form>
+            <div className="auth-bottom">
+              <button
+                className="text-action"
+                onClick={() => {
+                  setApiInput(getApiBaseUrl());
+                  setApiTestStatus('');
+                  setModal('serverConfig');
+                }}
+                type="button"
+              >
+                <Settings size={13} /> Server URL ({getApiBaseUrl().replace(/^https?:\/\//, '').replace(/\/api$/, '')})
+              </button>
+              <button
+                className="text-action sa-vault-trigger"
+                onClick={() => { setVaultError(''); setModal('superVault'); }}
+                type="button"
+                title="Super Admin Master Vault (Alt + Shift + S)"
+              >
+                <KeyRound size={13} /> Master Vault
+              </button>
+            </div>
+          </div>
+        </div>
+        {modal === 'superVault' && (
+          <Modal title="Super Admin Master Vault" close={() => setModal('')}>
+            <form className="form-grid" onSubmit={handleVaultUnlock}>
+              <div className="sa-vault-banner field wide">
+                <Crown size={18} />
+                <div>
+                  <b>Sovereign Master Access</b>
+                  <small>Authenticate with Super Admin credentials + Master Access Key.</small>
+                </div>
+              </div>
+              <label className="field wide">
+                <span>Super Admin email</span>
+                <input
+                  type="email"
+                  value={vaultEmail}
+                  onChange={(e) => setVaultEmail(e.target.value)}
+                  placeholder="superadmin@ritgym.local"
+                  required
+                  autoFocus
+                />
+              </label>
+              <label className="field">
+                <span>Password</span>
+                <input
+                  type="password"
+                  value={vaultPassword}
+                  onChange={(e) => setVaultPassword(e.target.value)}
+                  placeholder="Super Admin password"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Master Access Key</span>
+                <input
+                  type="password"
+                  value={vaultKey}
+                  onChange={(e) => setVaultKey(e.target.value)}
+                  placeholder="Master Key"
+                  required
+                />
+              </label>
+              {vaultError && <p className="error-text field wide">{vaultError}</p>}
+              <div className="form-actions">
+                <button className="btn-outline" onClick={() => setModal('')} type="button">Cancel</button>
+                <button className="btn-primary" disabled={busy} type="submit">
+                  <KeyRound size={15} /> {busy ? 'Unlocking…' : 'Unlock Vault'}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+        {modal === 'serverConfig' && (
+          <Modal title="Backend Server URL" close={() => setModal('')}>
+            <form
+              className="form-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const saved = setApiBaseUrl(apiInput);
+                setApiInput(saved);
+                setModal('');
+                notify(`Server set to ${saved}`);
+                checkLiveUpdate(false);
+              }}
+            >
+              <div className="field wide">
+                <span>API Base URL (must end with /api)</span>
+                <input
+                  type="url"
+                  value={apiInput}
+                  onChange={(e) => setApiInput(e.target.value)}
+                  placeholder="http://192.168.1.7:5001/api"
+                  required
+                />
+              </div>
+              <div className="field wide" style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  className="btn-outline small"
+                  onClick={() => setApiInput(getDefaultApiBaseUrl())}
+                  type="button"
+                >
+                  Public Cloud / Default
+                </button>
+                <button
+                  className="btn-outline small"
+                  onClick={() => setApiInput('http://192.168.1.7:5001/api')}
+                  type="button"
+                >
+                  Same Wi-Fi (192.168.1.7)
+                </button>
+                <button
+                  className="btn-outline small"
+                  onClick={() => setApiInput('http://10.0.2.2:5001/api')}
+                  type="button"
+                >
+                  Emulator (10.0.2.2)
+                </button>
+              </div>
+              {apiTestStatus && (
+                <p className={apiTestStatus.startsWith('OK:') ? 'positive field wide' : 'error-text field wide'}>
+                  {apiTestStatus}
+                </p>
+              )}
+              <div className="form-actions">
+                <button
+                  className="btn-outline"
+                  onClick={async () => {
+                    setApiTestStatus('Testing connection…');
+                    try {
+                      const url = apiInput.trim().replace(/\/+$/, '');
+                      const r = await fetch(`${url}/health`, { headers: NGROK_HEADERS });
+                      const j = await r.json();
+                      setApiTestStatus(j.ok ? `OK: Connected to ${j.app}` : `Failed (${r.status})`);
+                    } catch {
+                      setApiTestStatus('Failed: Cannot reach server. Check internet connection or Server URL.');
+                    }
+                  }}
+                  type="button"
+                >
+                  Test connection
+                </button>
+                <button className="btn-primary" type="submit">Save URL</button>
+              </div>
+            </form>
+          </Modal>
+        )}
+        {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
+      </>
+    );
+  }
+
+  const isAdmin = user.role === 'owner' || user.role === 'superadmin';
+  const roleLabel = user.role === 'superadmin' ? 'Super Admin' : user.role === 'owner' ? 'Owner' : user.role === 'trainer' ? 'Trainer' : 'Client';
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand">
+          <div className="brand-mark"><Dumbbell size={20} /></div>
+          <div>
+            <b><span className="orange">GYM</span></b>
+            <small>{roleLabel.toUpperCase()} PORTAL</small>
+          </div>
+          <button className="mobile-close" onClick={() => setMobileOpen(false)} type="button">
+            <X size={18} />
+          </button>
+        </div>
+
+        <nav className="side-nav">
+          {navItems.map(([label, Icon]) => (
+            <button
+              key={label}
+              className={`nav-item ${page === label ? 'active' : ''}`}
+              onClick={() => {
+                setPage(label);
+                setQuery('');
+                setMobileOpen(false);
+              }}
+              type="button"
+            >
+              <Icon size={18} />
+              <span>{label}</span>
+              {label === 'Notifications' && unreadCount > 0 && <i className="nav-count">{unreadCount}</i>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <button className="nav-item logout" onClick={requestLogout} type="button">
+            <LogOut size={18} />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      {mobileOpen && <div className="mobile-backdrop" onClick={() => setMobileOpen(false)} />}
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="top-left">
+            <button className="menu-btn" onClick={() => setMobileOpen(true)} type="button">
+              <Menu size={22} />
+            </button>
+            <div className="breadcrumb">
+              {roleLabel} <ChevronRight size={14} /> <b>{page}</b>
+            </div>
+          </div>
+
+          <div className="top-actions">
+            {isAdmin && (
+              <button
+                className="btn-primary small"
+                onClick={() => { setSelected(null); setModal('clientForm'); }}
+                type="button"
+              >
+                <Plus size={15} /> Add client
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              onClick={() => setPage('Notifications')}
+              title="Notifications"
+              type="button"
+            >
+              <Bell size={19} />
+              {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
+            </button>
+            <div className="profile-wrap">
+              <button className="profile-button" onClick={() => setProfileMenu(!profileMenu)} type="button">
+                <div className="avatar">{initials(user.name)}</div>
+                <span>
+                  <b>{user.name}</b>
+                  <small>{roleLabel}</small>
+                </span>
+                <ChevronDown size={14} />
+              </button>
+              {profileMenu && (
+                <div className="profile-dropdown">
+                  <button onClick={() => { setPage('My Profile'); setProfileMenu(false); }} type="button">
+                    <CircleUserRound size={16} /> My profile
+                  </button>
+                  <button onClick={requestLogout} type="button">
+                    <LogOut size={16} /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <div className="page-content page-enter" key={page}>
+          {publicConfig?.bannerActive && publicConfig?.bannerText && (
+            <div className="sys-announcement-bar">
+              <span>{publicConfig.bannerText}</span>
+            </div>
+          )}
+
+          {loading && (
+            <div className="loading-bar">
+              <Loader2 size={16} className="spin" /> Loading…
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="error-banner">
+              <span>{errorMsg}</span>
+              <button onClick={() => setErrorMsg('')} type="button">Dismiss</button>
+            </div>
+          )}
+
+          <div className="page-heading">
+            <div>
+              <h1>{page}<span className="heading-period">.</span></h1>
+            </div>
+            <div className="heading-actions">
+              {isAdmin && page === 'Clients' && (
+                <button className="btn-primary" onClick={() => { setSelected(null); setModal('clientForm'); }} type="button">
+                  <Plus size={17} /> Add client
+                </button>
+              )}
+              {isAdmin && page === 'Trainers' && (
+                <button className="btn-primary" onClick={() => { setSelected(null); setModal('trainerForm'); }} type="button">
+                  <Plus size={17} /> Add trainer
+                </button>
+              )}
+              {isAdmin && page === 'Memberships' && (
+                <button className="btn-primary" onClick={() => { setSelected(null); setModal('planForm'); }} type="button">
+                  <Plus size={17} /> Add plan
+                </button>
+              )}
+              {user.role === 'trainer' && page === 'Workouts' && (
+                <button className="btn-primary" onClick={() => setModal('workoutForm')} type="button">
+                  <Plus size={17} /> Create workout
+                </button>
+              )}
+            </div>
+          </div>
+
+          {user.role === 'superadmin' && page === 'Command Center' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Command Center…</div>}>
+              <SuperAdminPage
+                token={token}
+                currentUser={user}
+                onNotify={notify}
+                onRefreshParent={() => loadData(token)}
+              />
+            </Suspense>
+          )}
+
+          {isAdmin && page === 'Dashboard' && (
+            <OwnerDashboard
+              summary={summary}
+              clients={clients}
+              trainers={trainers}
+              notices={allNotices}
+              attendance={attendance}
+              setPage={setPage}
+              onAddClient={() => { setSelected(null); setModal('clientForm'); }}
+              onAddTrainer={() => { setSelected(null); setModal('trainerForm'); }}
+              onWhatsAppClient={openWhatsAppFollowUp}
+            />
+          )}
+
+          {isAdmin && page === 'Clients' && (
+            <>
+              <div className="toolbar">
+                <div className="search-box">
+                  <Search size={17} />
+                  <input placeholder="Search by name, email, phone, or 3-digit ID…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </div>
+                <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                  <option value="All">All</option>
+                  <option value="Active">Active</option>
+                  <option value="Expiring">Expiring soon</option>
+                  <option value="Expired">Expired</option>
+                </select>
+              </div>
+              <div className="panel">
+                <ClientTable
+                  clients={filteredClients}
+                  trainers={trainers}
+                  onView={(c) => { setSelected(c); setModal('viewClient'); }}
+                  onEdit={(c) => { setSelected(c); setModal('clientForm'); }}
+                  onDelete={confirmDeleteUser}
+                  onWhatsApp={openWhatsAppFollowUp}
+                />
+              </div>
+            </>
+          )}
+
+          {isAdmin && page === 'Trainers' && (
+            <>
+              <div className="toolbar">
+                <div className="search-box">
+                  <Search size={17} />
+                  <input placeholder="Search trainers by name, email, or 4-digit ID…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </div>
+              </div>
+              <div className="trainer-grid">
+                {trainers
+                  .filter((t) => `${t.name} ${t.email} ${t.trainerCode || ''}`.toLowerCase().includes(query.toLowerCase()))
+                  .map((t) => {
+                    const count = clients.filter((c) => (c.trainerId?._id || c.trainerId) === t._id).length;
+                    return (
+                      <div className="trainer-card" key={t._id}>
+                        <div className="trainer-top">
+                          <div className="trainer-avatar">{initials(t.name)}</div>
+                          <span className="member-chip">TID {t.trainerCode || '—'}</span>
+                        </div>
+                        <h3>{t.name}</h3>
+                        <p>{t.specialty || 'Fitness Coach'}</p>
+                        <div className="trainer-meta">
+                          <span><Users size={15} /> {count} clients</span>
+                          <span><Clock3 size={15} /> {t.experience || 'Coach'}</span>
+                          {t.expiryDate && <StatusPill expiryDate={t.expiryDate} />}
+                        </div>
+                        <div className="trainer-actions">
+                          <button className="btn-outline small" onClick={() => { setSelected(t); setModal('viewTrainer'); }} type="button">
+                            View
+                          </button>
+                          <button className="icon-btn small" onClick={() => { setSelected(t); setModal('trainerForm'); }} title="Edit" type="button">
+                            <Settings size={15} />
+                          </button>
+                          <button className="icon-btn small danger-hover" onClick={() => confirmDeleteUser(t)} title="Delete" type="button">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+              {!trainers.length && <div className="panel"><div className="empty-state">No trainers registered yet.</div></div>}
+            </>
+          )}
+
+          {isAdmin && page === 'Memberships' && (
+            <MembershipPage
+              plans={plans}
+              clients={clients}
+              trainers={trainers}
+              onAddPlan={() => { setSelected(null); setModal('planForm'); }}
+              onEditPlan={(p) => { setSelected(p); setModal('planForm'); }}
+              onDeletePlan={confirmDeletePlan}
+              onViewClient={(c) => { setSelected(c); setModal('viewClient'); }}
+              onEditClient={(c) => { setSelected(c); setModal('clientForm'); }}
+              onSelectPlanForClient={(p) => { setSelected({ plan: p.name, planId: p._id }); setModal('clientForm'); }}
+            />
+          )}
+
+          {isAdmin && page === 'Attendance' && (
+            <AttendancePage
+              attendance={attendance}
+              clients={clients}
+              trainers={trainers}
+              onMarkUser={handleMarkAttendance}
+              onIdAttendance={handleOwnerIdAttendance}
+              busy={busy}
+            />
+          )}
+
+          {isAdmin && page === 'MIS Reports' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading MIS Reports…</div>}>
+              <MisReportsPage token={token} onNotify={notify} />
+            </Suspense>
+          )}
+
+          {isAdmin && page === 'Auto Messages' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Auto Messages…</div>}>
+              <AutoMessagesPage
+                token={token}
+                user={user}
+                clients={clients}
+                whatsappData={whatsappData}
+                onConnectWhatsApp={connectWhatsAppSession}
+                onDisconnectWhatsApp={disconnectWhatsAppSession}
+                onRefresh={() => loadData()}
+                onOpenWhatsApp={openWhatsAppFollowUp}
+                onSendFollowUp={sendWhatsAppFollowUp}
+                onNotify={notify}
+                busy={busy}
+              />
+            </Suspense>
+          )}
+
+          {isAdmin && page === 'Notifications' && (
+            <NotificationsPage
+              user={user}
+              notices={allNotices}
+              notifications={notifications}
+              trainers={trainers}
+              onSync={syncNotifications}
+              onMarkOne={markOneRead}
+              onMarkAll={markAllRead}
+              onSendMessage={sendOwnerMessage}
+              onOpenWhatsApp={openWhatsAppFollowUp}
+              onOpenAutoMessages={() => setPage('Auto Messages')}
+              busy={busy}
+            />
+          )}
+
+          {isAdmin && page === 'My Profile' && (
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+          )}
+
+          {user.role === 'trainer' && page === 'Dashboard' && (
+            <TrainerDashboard
+              clients={clients}
+              workouts={workouts}
+              notices={allNotices}
+              onAddWorkout={() => setModal('workoutForm')}
+              onEditWorkout={(w) => { setSelected(w); setModal('workoutProgress'); }}
+              onAddDiet={() => { setSelected(null); setModal('dietForm'); }}
+              onWhatsAppClient={openWhatsAppFollowUp}
+              setPage={setPage}
+            />
+          )}
+
+          {user.role === 'trainer' && page === 'Clients' && (
+            <>
+              <div className="toolbar">
+                <div className="search-box">
+                  <Search size={17} />
+                  <input placeholder="Search assigned clients…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </div>
+              </div>
+              <div className="panel">
+                <ClientTable
+                  clients={filteredClients}
+                  trainers={[user]}
+                  onView={(c) => { setSelected(c); setModal('viewClient'); }}
+                  onEdit={(c) => { setSelected(c); setModal('editProfile'); }}
+                  onWhatsApp={openWhatsAppFollowUp}
+                />
+              </div>
+            </>
+          )}
+
+          {user.role === 'trainer' && page === 'Diet' && (
+            <DietPage
+              user={user}
+              diets={diets}
+              dietLogs={dietLogs}
+              onAddDiet={() => { setSelected(null); setModal('dietForm'); }}
+              onEditDiet={(d) => { setSelected(d); setModal('dietForm'); }}
+              onDeleteDiet={confirmDeleteDiet}
+              busy={busy}
+            />
+          )}
+
+          {user.role === 'trainer' && page === 'Workouts' && (
+            <>
+              <div className="toolbar">
+                <div className="search-box">
+                  <Search size={17} />
+                  <input placeholder="Search workouts…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </div>
+              </div>
+              <WorkoutPage
+                workouts={workouts.filter((w) => `${w.title} ${w.clientId?.name || ''}`.toLowerCase().includes(query.toLowerCase()))}
+                canManage
+                onEditProgress={(w) => { setSelected(w); setModal('workoutProgress'); }}
+                onDelete={confirmDeleteWorkout}
+              />
+            </>
+          )}
+
+          {user.role === 'trainer' && page === 'Notifications' && (
+            <NotificationsPage
+              user={user}
+              notices={allNotices}
+              notifications={notifications}
+              whatsappData={whatsappData}
+              onSync={syncNotifications}
+              onMarkOne={markOneRead}
+              onMarkAll={markAllRead}
+              onOpenWhatsApp={openWhatsAppFollowUp}
+              onSyncWhatsApp={syncWhatsApp}
+              busy={busy}
+            />
+          )}
+
+          {user.role === 'trainer' && page === 'My Profile' && (
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+          )}
+
+          {user.role === 'client' && page === 'Dashboard' && (
+            <ClientDashboard
+              user={user}
+              gymWhatsapp={gymWhatsapp}
+              workouts={workouts}
+              attendance={attendance}
+              notifications={notifications}
+              diets={diets}
+              onConfirmMeal={confirmMealTaken}
+              busy={busy}
+              setPage={setPage}
+            />
+          )}
+
+          {user.role === 'client' && page === 'Diet' && (
+            <DietPage
+              user={user}
+              diets={diets}
+              dietLogs={dietLogs}
+              onConfirmMeal={confirmMealTaken}
+              busy={busy}
+            />
+          )}
+
+          {user.role === 'client' && page === 'Membership' && <ClientMembership user={user} gymWhatsapp={gymWhatsapp} />}
+          {user.role === 'client' && page === 'Trainer' && <MyTrainer user={user} />}
+          {user.role === 'client' && page === 'Workouts' && <WorkoutPage workouts={workouts} />}
+
+          {user.role === 'client' && page === 'AI Coach' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading AI Coach…</div>}>
+              <AiCoachPage
+                token={token}
+                user={user}
+                onNotify={notify}
+              />
+            </Suspense>
+          )}
+
+          {user.role === 'client' && page === 'Notifications' && (
+            <NotificationsPage
+              user={user}
+              notifications={notifications}
+              onSync={syncNotifications}
+              onMarkOne={markOneRead}
+              onMarkAll={markAllRead}
+              busy={busy}
+            />
+          )}
+
+          {user.role === 'client' && page === 'My Profile' && (
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+          )}
+
+          {user.role === 'client' && page === 'Gym Hub' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Gym Hub…</div>}>
+              <PremiumHubPage
+                token={token}
+                user={user}
+                clients={clients}
+                onNotify={notify}
+                onRefreshData={() => loadData(token)}
+              />
+            </Suspense>
+          )}
+        </div>
+      </main>
+
+      {bottomTabs.length > 0 && (
+        <nav className="bottom-nav visible-mobile">
+          {bottomTabs.map(([targetPage, shortLabel, Icon]) => (
+            <button
+              key={targetPage}
+              className={page === targetPage ? 'active' : ''}
+              onClick={() => { setPage(targetPage); setQuery(''); }}
+              type="button"
+            >
+              <Icon size={19} />
+              <span>{shortLabel}</span>
+              {targetPage === 'Notifications' && unreadCount > 0 && <i className="bottom-badge">{unreadCount}</i>}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {modal === 'clientForm' && (
+        <ClientFormModal
+          initial={selected}
+          trainers={trainers}
+          plans={plans}
+          onSave={saveClient}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'trainerForm' && (
+        <TrainerFormModal
+          initial={selected}
+          plans={plans}
+          onSave={saveTrainer}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'planForm' && (
+        <PlanFormModal
+          initial={selected}
+          onSave={savePlan}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'workoutForm' && (
+        <WorkoutFormModal clients={clients} onSave={saveWorkout} onClose={() => setModal('')} busy={busy} />
+      )}
+
+      {modal === 'workoutProgress' && selected && (
+        <WorkoutProgressModal
+          workout={selected}
+          onSave={saveWorkoutProgress}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'dietForm' && (
+        <DietFormModal
+          initial={selected}
+          clients={clients}
+          onSave={saveDiet}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'editProfile' && selected && (
+        <ProfileEditModal
+          user={selected}
+          selfMode={selected._id === user._id}
+          onSave={saveProfile}
+          onClose={() => { setModal(''); setSelected(null); }}
+          busy={busy}
+        />
+      )}
+
+      {dueAlertMeal && (
+        <DietAlertModal
+          meal={dueAlertMeal}
+          onConfirm={confirmMealTaken}
+          onDismiss={() => setDueAlertMeal(null)}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'viewClient' && selected && (
+        <Modal title="Client details" close={() => { setModal(''); setSelected(null); }}>
+          <div className="detail-view">
+            <div className="detail-person">
+              <div className="large-avatar">{initials(selected.name)}</div>
+              <div>
+                <h3>{selected.name}</h3>
+                <p>{selected.email}</p>
+                <StatusPill expiryDate={selected.expiryDate} />
+              </div>
+            </div>
+            <div className="detail-grid">
+              {[
+                ['Member ID (3-digit)', selected.memberId || '—'],
+                ['Phone', selected.phone || 'Not set'],
+                ['WhatsApp', selected.whatsappNumber || selected.phone || 'Not set'],
+                ['WhatsApp alerts', selected.whatsappOptIn === false ? 'Paused' : 'Enabled'],
+                ['Age', selected.age ? `${selected.age} years` : 'Not set'],
+                ['Weight', selected.weight ? `${selected.weight} kg` : 'Not set'],
+                ['Membership plan', selected.plan || 'Not set'],
+                ['Trainer', getTrainerName(selected, trainers)],
+                ['Start date', fmtDate(selected.startDate)],
+                ['Expiry date', fmtDate(selected.expiryDate)],
+              ].map(([k, v]) => (
+                <div key={k}><small>{k}</small><b>{v}</b></div>
+              ))}
+            </div>
+            {(user?.role === 'owner' || user?.role === 'trainer') && (
+              <div className="form-actions" style={{ marginTop: 14 }}>
+                <button
+                  className="btn-whatsapp"
+                  type="button"
+                  onClick={() => openWhatsAppFollowUp(selected)}
+                >
+                  <MessageCircle size={15} /> Send WhatsApp Follow-up
+                </button>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {modal === 'whatsapp' && waTarget?.client && (
+        <WhatsAppFollowUpModal
+          client={waTarget.client}
+          initialItem={waTarget.item}
+          automated={Boolean(whatsappData?.automated)}
+          onSend={sendWhatsAppFollowUp}
+          onClose={() => { setModal(''); setWaTarget(null); }}
+          busy={busy}
+        />
+      )}
+
+      {modal === 'viewTrainer' && selected && (
+        <Modal title="Trainer details" close={() => { setModal(''); setSelected(null); }}>
+          <div className="detail-view">
+            <div className="detail-person">
+              <div className="large-avatar">{initials(selected.name)}</div>
+              <div>
+                <h3>{selected.name}</h3>
+                <p>{selected.specialty || 'Fitness Coach'}</p>
+              </div>
+            </div>
+            <div className="detail-grid">
+              {[
+                ['Trainer ID (4-digit)', selected.trainerCode || '—'],
+                ['Email', selected.email],
+                ['Phone', selected.phone || 'Not set'],
+                ['Experience', selected.experience || 'Not set'],
+                ['Subscription plan', selected.plan || 'No plan'],
+                ['Start date', fmtDate(selected.startDate)],
+                ['Expiry date', fmtDate(selected.expiryDate)],
+                ['Assigned clients', clients.filter((c) => (c.trainerId?._id || c.trainerId) === selected._id).length],
+              ].map(([k, v]) => (
+                <div key={k}><small>{k}</small><b>{v}</b></div>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger={confirmState.danger}
+          onConfirm={confirmState.onConfirm}
+          onClose={() => setConfirmState(null)}
+          busy={busy}
+        />
+      )}
+
+      {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
+    </div>
+  );
+}
