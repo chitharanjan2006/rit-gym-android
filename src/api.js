@@ -3,14 +3,13 @@ const isCapacitorNative =
 
 const isWebBrowser = typeof window !== 'undefined' && !isCapacitorNative;
 const isViteDev = isWebBrowser && window.location?.port === '5173';
+const LIVE_RENDER_API = 'https://rit-gym-android.onrender.com/api';
 const LAN_FALLBACK_API = 'http://192.168.1.7:5001/api';
 
 const DEFAULT_API = import.meta.env?.VITE_API_URL
-  || (isWebBrowser
-    ? (isViteDev
-        ? `${window.location.protocol}//${window.location.hostname}:5001/api`
-        : 'https://rit-gym-android.onrender.com/api')
-    : LAN_FALLBACK_API);
+  || (isWebBrowser && isViteDev
+    ? `${window.location.protocol}//${window.location.hostname}:5001/api`
+    : LIVE_RENDER_API);
 
 export const NGROK_HEADERS = { 'ngrok-skip-browser-warning': '1' };
 
@@ -24,7 +23,11 @@ export function getApiBaseUrl() {
   if (
     saved &&
     DEFAULT_API.startsWith('https://') &&
-    (saved === LAN_FALLBACK_API || saved === 'http://10.0.2.2:5001/api')
+    (
+      saved === LAN_FALLBACK_API ||
+      saved === 'http://10.0.2.2:5001/api' ||
+      saved.includes('ngrok')
+    )
   ) {
     localStorage.setItem('ritMobileApiUrl', DEFAULT_API);
     return DEFAULT_API.replace(/\/+$/, '');
@@ -64,18 +67,21 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
 export async function apiRequest(path, token, options = {}) {
   const primary = sessionWorkingBase || getApiBaseUrl();
   const candidates =
-    isCapacitorNative && primary !== LAN_FALLBACK_API
+    isCapacitorNative && !primary.startsWith('https://') && primary !== LAN_FALLBACK_API
       ? [primary, LAN_FALLBACK_API]
       : [primary];
 
-  const requestedTimeout = options.timeoutMs || (path.includes('/ai/') ? 25000 : 10000);
+  const requestedTimeout = options.timeoutMs || (path.includes('/ai/') ? 30000 : 25000);
   let res = null;
   let lastBase = primary;
 
   for (let i = 0; i < candidates.length; i++) {
     const base = candidates[i];
     lastBase = base;
-    const perTryTimeout = candidates.length > 1 && i === 0 ? Math.min(requestedTimeout, 6000) : requestedTimeout;
+    const perTryTimeout =
+      candidates.length > 1 && i === 0
+        ? Math.min(requestedTimeout, 6000)
+        : requestedTimeout;
     try {
       res = await fetchWithTimeout(
         base + path,

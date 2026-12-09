@@ -307,7 +307,9 @@ app.use('/api/superadmin', superAdminRouter);
 
 app.get('/download/apk', (_, res) => {
   const candidates = [
+    path.resolve(process.cwd(), 'downloads/GYM.apk'),
     path.resolve(process.cwd(), '../RIT-GYM.apk'),
+    path.resolve(process.cwd(), 'android/app/build/outputs/apk/release/app-release.apk'),
     path.resolve(process.cwd(), 'android/app/build/outputs/apk/debug/app-debug.apk'),
   ];
   const apkPath = candidates.find((p) => fs.existsSync(p));

@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
-  CircleUserRound, ClipboardList, Clock3, Crown, Dumbbell, KeyRound, LayoutDashboard, Loader2,
+  CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2,
   LogOut, Menu, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
@@ -221,6 +221,16 @@ export default function App() {
     if (livePlugin) {
       try {
         if (manual) notify('Checking for app update…');
+        const mRes = await fetchWithTimeout(`${apiBase}/ota/manifest`, { headers: NGROK_HEADERS }, 20000);
+        if (mRes.ok) {
+          const manifest = await mRes.json().catch(() => ({}));
+          const remoteTs = parseInt(String(manifest?.buildId || ''), 36);
+          const localTs = parseInt(String(currentBuildId || ''), 36);
+          if (!manifest?.buildId || (Number.isFinite(remoteTs) && Number.isFinite(localTs) && remoteTs <= localTs)) {
+            if (manual) notify('Mobile app is already up to date');
+            return;
+          }
+        }
         const res = await livePlugin.syncFromServer({ apiBaseUrl: apiBase, currentBuildId });
         if (res?.updated) {
           notify('App updated to latest version!');
@@ -987,6 +997,15 @@ export default function App() {
               </button>
             </form>
             <div className="auth-bottom">
+              {!window.Capacitor?.isNativePlatform?.() && (
+                <a
+                  className="text-action"
+                  href={`${getApiBaseUrl().replace(/\/api$/, '')}/download/apk`}
+                  download="GYM.apk"
+                >
+                  <Download size={13} /> Download Android APK
+                </a>
+              )}
               <button
                 className="text-action"
                 onClick={() => {

@@ -62,6 +62,10 @@ a { color: inherit; }
   from { opacity: 0; transform: translateY(20px) scale(0.94); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes sheetUp {
+  from { opacity: 0; transform: translateY(36px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes backdropFade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -2492,4 +2496,423 @@ tbody tr:hover { background: rgba(201, 31, 53, 0.1); }
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+
+/* Mobile-First Phone Ergonomics & Native Feel (CSS-only, zero logic changes) */
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: contain;
+}
+
+@media (max-width: 850px) {
+  .main-area,
+  .page-content {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  .topbar {
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 12px 0;
+  }
+
+  .top-left {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .breadcrumb {
+    min-width: 0;
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .breadcrumb b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 44vw;
+  }
+
+  .menu-btn {
+    margin-right: 6px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .page-content {
+    padding: 14px 12px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .bottom-nav {
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    border-radius: 20px;
+    padding: 5px 4px;
+    background: rgba(13, 13, 16, 0.96);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .bottom-nav button {
+    min-height: 46px;
+    padding: 6px 2px;
+    font-size: 10.5px;
+  }
+
+  .toast {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .attendance-split-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .page-heading {
+    margin-bottom: 14px;
+    gap: 10px;
+  }
+
+  .page-heading h1 {
+    font-size: 28px;
+    letter-spacing: 1px;
+  }
+
+  .heading-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+  }
+
+  .heading-actions .btn-primary,
+  .heading-actions .btn-outline {
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 12px;
+  }
+
+  .quick-actions-bar {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .quick-actions-bar button {
+    min-height: 44px;
+  }
+
+  .btn-primary,
+  .btn-outline,
+  .btn-danger,
+  .btn-whatsapp {
+    min-height: 42px;
+  }
+
+  .btn-outline.small,
+  .btn-primary.small,
+  .btn-whatsapp.small {
+    min-height: 36px;
+    padding: 7px 11px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .icon-btn.small {
+    width: 36px;
+    height: 36px;
+  }
+
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .search-box {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+  }
+
+  .toolbar select,
+  .inline-select {
+    width: 100%;
+    min-height: 42px;
+    font-size: 14px;
+  }
+
+  .field input,
+  .field select,
+  .field textarea,
+  .search-box input,
+  .input-row input,
+  .inline-input {
+    font-size: 16px;
+  }
+
+  .panel {
+    padding: 14px 13px;
+    border-radius: 14px;
+    margin-bottom: 14px;
+  }
+
+  .panel-header {
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+
+  .panel-header h3 {
+    font-size: 15.5px;
+  }
+
+  .stat-grid {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stat-card {
+    padding: 12px;
+    min-height: 98px;
+    border-radius: 13px;
+  }
+
+  .stat-top {
+    font-size: 11.5px;
+  }
+
+  .stat-value {
+    font-size: 26px;
+    margin: 6px 0 3px;
+  }
+
+  .stat-foot {
+    font-size: 10.5px;
+  }
+
+  .expiry-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .expiry-summary-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 10px;
+  }
+
+  .expiry-summary-card b {
+    font-size: 20px;
+  }
+
+  .expiry-summary-card small {
+    font-size: 10px;
+  }
+
+  .expiry-row {
+    gap: 8px;
+    padding: 11px 0;
+  }
+
+  .expiry-person {
+    min-width: calc(100% - 46px);
+  }
+
+  .expiry-date,
+  .expiry-remaining {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .notice-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .notice-item .btn-outline.small {
+    width: 100%;
+  }
+
+  .setting-row,
+  .wa-link-row,
+  .sa-switch-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .setting-row .btn-outline,
+  .wa-link-row .btn-whatsapp,
+  .wa-link-row .btn-outline,
+  .sa-switch-row .tpl-toggle {
+    width: 100%;
+    text-align: center;
+  }
+
+  .hub-category-bar,
+  .hub-feature-pills,
+  .mis-period-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+    margin-left: -2px;
+    margin-right: -2px;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+
+  .hub-category-bar::-webkit-scrollbar,
+  .hub-feature-pills::-webkit-scrollbar,
+  .mis-period-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hub-pill {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+
+  .mis-date-range {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .mis-date-range label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .mis-date-range input {
+    width: 100%;
+    min-height: 40px;
+    font-size: 14px;
+  }
+
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+
+  th {
+    padding: 10px 9px;
+    font-size: 10px;
+  }
+
+  td {
+    padding: 10px 9px;
+    font-size: 12px;
+  }
+
+  /* Native Bottom-Sheet Modals on Phones */
+  .modal-backdrop {
+    align-items: end;
+    padding: 0;
+  }
+
+  .modal {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+    padding: 18px 15px calc(20px + env(safe-area-inset-bottom));
+    animation: sheetUp 0.24s var(--ease) both;
+  }
+
+  .modal-header {
+    position: sticky;
+    top: -18px;
+    background: rgba(36, 36, 40, 0.98);
+    margin: -18px -15px 14px;
+    padding: 15px 15px 12px;
+    border-bottom: 1px solid var(--line);
+    z-index: 2;
+  }
+
+  .form-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .form-actions button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .bar-chart {
+    height: 132px;
+    gap: 6px;
+  }
+
+  .donut-layout {
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .donut-wrap {
+    width: 98px;
+    height: 98px;
+  }
+
+  .passport-qr {
+    margin: 0 auto;
+  }
+
+  .auth-right {
+    padding: calc(24px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .glass-login {
+    padding: 22px 16px;
+  }
+
+  .auth-bottom {
+    justify-content: center;
+    gap: 12px 16px;
+    padding-top: 10px;
+  }
+
+  .auth-bottom .text-action {
+    min-height: 36px;
+  }
+
+  .checkin-black-box {
+    padding: 16px 14px;
+  }
+
+  .checkin-input-wrap input {
+    min-height: 48px;
+    font-size: 18px;
+  }
+
+  .actions button {
+    min-height: 46px;
+  }
+}
+
+@media (max-width: 390px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .client-stat-grid {
+    grid-template-columns: 1fr;
+  }
 }
