@@ -73,8 +73,10 @@ export default function App() {
   const [waTarget, setWaTarget] = useState(null);
 
   const [dueAlertMeal, setDueAlertMeal] = useState(null);
+  const [updatePrompt, setUpdatePrompt] = useState(null);
   const alertedMealsRef = useRef(new Set());
   const lastOtaCheckAtRef = useRef(0);
+  const dismissedUpdateKeyRef = useRef('');
   const toastTimerRef = useRef(null);
 
   const [query, setQuery] = useState('');
@@ -229,50 +231,171 @@ export default function App() {
 
   const checkLiveUpdate = async (manual = false) => {
     const now = Date.now();
-    if (!manual && now - lastOtaCheckAtRef.current < 90_000) return;
+    if (!manual && now - lastOtaCheckAtRef.current < 45_000) return;
     lastOtaCheckAtRef.current = now;
 
     const apiBase = getApiBaseUrl();
     const currentBuildId = getCurrentAppBuildId();
     const livePlugin = window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.LiveUpdate;
 
-    if (livePlugin) {
+    if (!livePlugin && import.meta.env.DEV) {
+      if (manual) notify('Running in dev mode; update prompts activate on live & APK builds.');
+      return;
+    }
+
+    try {
+      if (manual) notify('Checking for app update…');
+      const res = await fetchWithTimeout(`${apiBase}/app-version`, { cache: 'no-store', headers: NGROK_HEADERS }, 20000);
+      if (!res.ok) {
+        if (manual) notify('Could not reach update server');
+        return;
+      }
+      const remote = await res.json().catch(() => ({}));
+      const remoteBuildId = String(remote?.buildId || '').trim();
+      const remoteTs = parseInt(remoteBuildId, 36);
+      const localTs = parseInt(String(currentBuildId || ''), 36);
+      const hasNewerWebBuild = Boolean(
+        remoteBuildId &&
+          remoteBuildId !== currentBuildId &&
+          (!Number.isFinite(remoteTs) || !Number.isFinite(localTs) || remoteTs > localTs)
+      );
+
+      if (livePlugin) {
+        const appInfo = await livePlugin.getAppInfo?.().catch(() => null);
+        const localVersionCode = Number(appInfo?.versionCode || 0);
+        const remoteNativeCode = Number(remote?.nativeVersionCode || 0);
+        const needsNativeApk = Boolean(localVersionCode > 0 && remoteNativeCode > localVersionCode);
+
+        if (needsNativeApk) {
+          const updateKey = `native:${remoteNativeCode}`;
+          if (manual || dismissedUpdateKeyRef.current !== updateKey) {
+            setUpdatePrompt({
+              key: updateKey,
+              kind: 'native',
+              buildId: remoteBuildId,
+              nativeVersionCode: remoteNativeCode,
+              nativeVersionName: remote?.nativeVersionName || remote?.version || 'Latest',
+              releaseNotes: remote?.releaseNotes || 'New Android app features and fixes are ready to install.',
+              apkUrl: remote?.apkUrl || '/download/apk',
+              updating: false,
+              statusText: '',
+            });
+          }
+          return;
+        }
+
+        if (hasNewerWebBuild) {
+          const updateKey = `ota:${remoteBuildId}`;
+          if (manual || dismissedUpdateKeyRef.current !== updateKey) {
+            setUpdatePrompt({
+              key: updateKey,
+              kind: 'ota',
+              buildId: remoteBuildId,
+              nativeVersionName: remote?.nativeVersionName || remote?.version || '1.0',
+              releaseNotes: remote?.releaseNotes || 'Latest UI improvements and fixes are ready to apply.',
+              updating: false,
+              statusText: '',
+            });
+          }
+          return;
+        }
+
+        if (manual) notify('Mobile app is already up to date');
+        return;
+      }
+
+      if (hasNewerWebBuild) {
+        const updateKey = `web:${remoteBuildId}`;
+        if (manual || dismissedUpdateKeyRef.current !== updateKey) {
+          setUpdatePrompt({
+            key: updateKey,
+            kind: 'web',
+            buildId: remoteBuildId,
+            nativeVersionName: remote?.nativeVersionName || remote?.version || 'Latest',
+            releaseNotes: remote?.releaseNotes || 'A new version is live. Reload now to apply the latest update.',
+            updating: false,
+            statusText: '',
+          });
+        }
+        return;
+      }
+
+      if (manual) notify('App is already on the latest version');
+    } catch {
+      if (manual) notify('Could not reach update server');
+    }
+  };
+
+  const dismissUpdatePrompt = () => {
+    if (updatePrompt?.updating) return;
+    if (updatePrompt?.key) dismissedUpdateKeyRef.current = updatePrompt.key;
+    setUpdatePrompt(null);
+  };
+
+  const applyPendingUpdate = async () => {
+    if (!updatePrompt || updatePrompt.updating) return;
+    const apiBase = getApiBaseUrl();
+    const currentBuildId = getCurrentAppBuildId();
+    const livePlugin = window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.LiveUpdate;
+
+    if (updatePrompt.kind === 'web') {
+      setUpdatePrompt((prev) => (prev ? { ...prev, updating: true, statusText: 'Refreshing to latest build…' } : prev));
+      window.location.reload();
+      return;
+    }
+
+    if (updatePrompt.kind === 'native') {
+      const originBase = apiBase.replace(/\/api$/, '');
+      const fullApkUrl = `${originBase}${updatePrompt.apkUrl || '/download/apk'}`;
+      setUpdatePrompt((prev) => (prev ? { ...prev, updating: true, statusText: 'Downloading latest APK…' } : prev));
       try {
-        if (manual) notify('Checking for app update…');
-        const mRes = await fetchWithTimeout(`${apiBase}/ota/manifest`, { headers: NGROK_HEADERS }, 20000);
-        if (mRes.ok) {
-          const manifest = await mRes.json().catch(() => ({}));
-          const remoteTs = parseInt(String(manifest?.buildId || ''), 36);
-          const localTs = parseInt(String(currentBuildId || ''), 36);
-          if (!manifest?.buildId || (Number.isFinite(remoteTs) && Number.isFinite(localTs) && remoteTs <= localTs)) {
-            if (manual) notify('Mobile app is already up to date');
+        if (livePlugin?.installApkUpdate) {
+          const res = await livePlugin.installApkUpdate({ apkUrl: fullApkUrl });
+          if (res?.launchedInstaller) {
+            setUpdatePrompt(null);
+            notify('Opening Android installer…');
             return;
           }
+          if (res?.permissionRequired) {
+            setUpdatePrompt((prev) =>
+              prev ? { ...prev, updating: false, statusText: res.message || 'Enable Unknown Sources and tap Update Now again.' } : prev
+            );
+            return;
+          }
+          throw new Error(res?.error || 'Could not launch installer');
         }
-        const res = await livePlugin.syncFromServer({ apiBaseUrl: apiBase, currentBuildId });
-        if (res?.updated) {
-          notify('App updated to latest version!');
-        } else if (manual) {
-          notify(res?.error ? `Update check failed: ${res.error}` : 'Mobile app is already up to date');
-        }
-      } catch {
-        if (manual) notify('Could not reach update server');
+        window.open(fullApkUrl, '_blank', 'noopener,noreferrer');
+        setUpdatePrompt(null);
+      } catch (err) {
+        setUpdatePrompt((prev) =>
+          prev ? { ...prev, updating: false, statusText: err?.message || 'Download failed. Please try again.' } : prev
+        );
       }
       return;
     }
 
-   if (import.meta.env.PROD) {
-  if (manual) {
-    notify('Web app is running. Refresh to check for updates.');
-  }
-} else if (manual) {
-  notify('Auto-update is active on mobile APK & live builds');
-}
-};
+    // OTA live bundle update inside APK
+    setUpdatePrompt((prev) => (prev ? { ...prev, updating: true, statusText: 'Downloading and applying update…' } : prev));
+    try {
+      const res = await livePlugin?.syncFromServer({ apiBaseUrl: apiBase, currentBuildId });
+      if (res?.updated) {
+        setUpdatePrompt(null);
+        notify('Updated to latest version!');
+      } else {
+        setUpdatePrompt((prev) =>
+          prev ? { ...prev, updating: false, statusText: res?.error || 'Update check returned no new files.' } : prev
+        );
+      }
+    } catch {
+      setUpdatePrompt((prev) =>
+        prev ? { ...prev, updating: false, statusText: 'Update download failed. Check internet and retry.' } : prev
+      );
+    }
+  };
 
   useEffect(() => {
-    const bootTimer = setTimeout(() => { checkLiveUpdate(false); }, 5000);
-    const intervalId = setInterval(() => { checkLiveUpdate(false); }, 5 * 60 * 1000);
+    const bootTimer = setTimeout(() => { checkLiveUpdate(false); }, 2500);
+    const intervalId = setInterval(() => { checkLiveUpdate(false); }, 3 * 60 * 1000);
     const onVis = () => {
       if (document.visibilityState === 'visible') checkLiveUpdate(false);
     };
@@ -980,6 +1103,40 @@ export default function App() {
     }
   };
 
+  const updateModalEl = updatePrompt ? (
+    <Modal
+      title={updatePrompt.kind === 'native' ? `App Update · v${updatePrompt.nativeVersionName}` : 'Update Available'}
+      close={dismissUpdatePrompt}
+    >
+      <div className="update-modal-box">
+        <div className="update-badge">
+          <Download size={14} /> NEW SOURCE UPDATE READY
+        </div>
+        <h3>
+          {updatePrompt.kind === 'native'
+            ? `New Android APK v${updatePrompt.nativeVersionName} is available`
+            : 'A newer version of RIT GYM is ready'}
+        </h3>
+        <p>{updatePrompt.releaseNotes}</p>
+        {updatePrompt.buildId && <small className="update-build-tag">Build {updatePrompt.buildId}</small>}
+        {updatePrompt.statusText && <p className="error-text" style={{ marginTop: 10 }}>{updatePrompt.statusText}</p>}
+        <div className="form-actions" style={{ marginTop: 18 }}>
+          <button className="btn-outline" onClick={dismissUpdatePrompt} type="button" disabled={updatePrompt.updating}>
+            Later
+          </button>
+          <button className="btn-primary" onClick={applyPendingUpdate} type="button" disabled={updatePrompt.updating}>
+            <Download size={16} />{' '}
+            {updatePrompt.updating
+              ? 'Updating…'
+              : updatePrompt.kind === 'native'
+                ? 'Update APK Now'
+                : 'Update Now'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  ) : null;
+
   if (!token || !user) {
     return (
       <>
@@ -1194,6 +1351,7 @@ export default function App() {
             </form>
           </Modal>
         )}
+        {updateModalEl}
         {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
       </>
     );
@@ -1832,6 +1990,7 @@ export default function App() {
         />
       )}
 
+      {updateModalEl}
       {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
     </div>
   );

@@ -1,0 +1,5 @@
+{
+  "nativeVersionCode": 4,
+  "nativeVersionName": "1.0.3",
+  "releaseNotes": "In-app update prompt (OTA + APK installer), external meal notifications, and client-grouped diet schedule."
+}

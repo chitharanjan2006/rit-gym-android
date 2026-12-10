@@ -556,6 +556,40 @@ a { color: inherit; }
 }
 .diet-alert-modal h3 { font: 700 20px var(--font-display); margin: 0 0 8px; color: var(--white); }
 
+.update-modal-box {
+  text-align: center;
+}
+.update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(201, 31, 53, 0.24);
+  border: 1px solid var(--red-bright);
+  color: var(--white);
+  font: 700 10.5px var(--font-display);
+  letter-spacing: 0.9px;
+  margin-bottom: 12px;
+}
+.update-modal-box h3 {
+  margin: 0 0 8px;
+  font: 700 18px var(--font-display);
+  color: var(--white);
+}
+.update-modal-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--soft-white);
+}
+.update-build-tag {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .loading-bar {
   display: flex;
   align-items: center;

@@ -201,10 +201,38 @@ function walkDistFiles(dir, baseDir = dir) {
   return results;
 }
 
+function getNativeReleaseMeta() {
+  const defaults = {
+    nativeVersionCode: 4,
+    nativeVersionName: '1.0.3',
+    releaseNotes: 'Latest app improvements and fixes are ready.',
+  };
+  const versionFile = path.resolve(process.cwd(), 'app-version.json');
+  if (!fs.existsSync(versionFile)) return defaults;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+    return {
+      nativeVersionCode: Number(parsed.nativeVersionCode) || defaults.nativeVersionCode,
+      nativeVersionName: String(parsed.nativeVersionName || defaults.nativeVersionName).trim(),
+      releaseNotes: String(parsed.releaseNotes || defaults.releaseNotes).trim(),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 function getOtaManifest() {
+  const nativeMeta = getNativeReleaseMeta();
   const indexPath = path.join(DIST_DIR, 'index.html');
   if (!fs.existsSync(indexPath)) {
-    return { version: '1.0.0', buildId: '', builtAt: null, files: [] };
+    return {
+      version: nativeMeta.nativeVersionName,
+      buildId: '',
+      builtAt: null,
+      ...nativeMeta,
+      apkUrl: '/download/apk',
+      files: [],
+    };
   }
   let buildId = '';
   let builtAt = null;
@@ -222,14 +250,29 @@ function getOtaManifest() {
     buildId = crypto.createHash('sha256').update(fs.readFileSync(indexPath)).digest('hex').slice(0, 12);
   }
   const files = walkDistFiles(DIST_DIR).filter((f) => f.path !== 'ota-meta.json');
-  return { version: '1.0.0', buildId, builtAt, files };
+  return {
+    version: nativeMeta.nativeVersionName,
+    buildId,
+    builtAt,
+    ...nativeMeta,
+    apkUrl: '/download/apk',
+    files,
+  };
 }
 
 app.get('/api/health', (_, res) => res.json({ ok: true, app: 'GYM Mobile API' }));
 app.get('/api/app-version', (_, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const m = getOtaManifest();
-  res.json({ version: m.version, buildId: m.buildId, builtAt: m.builtAt });
+  res.json({
+    version: m.version,
+    buildId: m.buildId,
+    builtAt: m.builtAt,
+    nativeVersionCode: m.nativeVersionCode,
+    nativeVersionName: m.nativeVersionName,
+    releaseNotes: m.releaseNotes,
+    apkUrl: m.apkUrl,
+  });
 });
 app.get('/api/ota/manifest', (_, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -307,6 +350,7 @@ app.get('/download/apk', (_, res) => {
   ];
   const apkPath = candidates.find((p) => fs.existsSync(p));
   if (!apkPath) return res.status(404).json({ message: 'APK not built yet' });
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.download(apkPath, 'GYM.apk');
 });
 
@@ -1873,7 +1917,15 @@ const seedDefaultPlans = async () => {
 // Serve compiled frontend bundle for browser/live deployment access
 if (fs.existsSync(DIST_DIR)) {
   app.use('/assets', express.static(path.join(DIST_DIR, 'assets'), { maxAge: '30d', immutable: true }));
-  app.use(express.static(DIST_DIR, { maxAge: '1h', index: false }));
+  app.use(express.static(DIST_DIR, {
+    maxAge: 0,
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('sw.js') || filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+    },
+  }));
 }
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/download')) {
