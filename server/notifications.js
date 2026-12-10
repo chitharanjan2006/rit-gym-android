@@ -28,6 +28,14 @@ export function getLocalHHmm(d = new Date()) {
   return `${hh}:${mm}`;
 }
 
+export function getLocalWeekdayName(d = new Date()) {
+  return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+}
+
+export function doesDietApplyToday(plan, todayWeekday = getLocalWeekdayName()) {
+  return !plan?.dayOfWeek || plan.dayOfWeek === 'Everyday' || plan.dayOfWeek === todayWeekday;
+}
+
 const EXPIRY_TYPES = ['expiry_7d', 'expiry_3d', 'expiry_1d', 'expired'];
 
 function buildMilestone(daysLeft) {
@@ -151,13 +159,14 @@ export async function syncDietReminders(clientIdFilter = null, overrideHHmm = nu
   const sysCfg = await getSystemConfig();
   if (sysCfg.features?.allowDietReminders === false) return;
   const todayKey = getLocalDateKey();
+  const todayWeekday = getLocalWeekdayName();
   const currentHHmm = /^([01]\d|2[0-3]):[0-5]\d$/.test(overrideHHmm || '')
     ? overrideHHmm
     : getLocalHHmm();
 
   const planQuery = { active: true, ...(clientIdFilter ? { clientId: clientIdFilter } : {}) };
   const [plans, confirmedToday] = await Promise.all([
-    DietPlan.find(planQuery).select('clientId mealName foodItems scheduledTime calories notes'),
+    DietPlan.find(planQuery).select('clientId dayOfWeek mealName foodItems scheduledTime calories notes'),
     DietLog.find({ date: todayKey, ...(clientIdFilter ? { clientId: clientIdFilter } : {}) }).select('dietPlanId'),
   ]);
 
@@ -166,6 +175,7 @@ export async function syncDietReminders(clientIdFilter = null, overrideHHmm = nu
   const duePlans = [];
 
   for (const plan of plans) {
+    if (!doesDietApplyToday(plan, todayWeekday)) continue;
     if (confirmedSet.has(String(plan._id))) continue;
     if (plan.scheduledTime > currentHHmm) continue;
 

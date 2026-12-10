@@ -18,7 +18,7 @@ import Notification from './models/Notification.js';
 import WhatsAppFollowUp from './models/WhatsAppFollowUp.js';
 import MessageTemplate from './models/MessageTemplate.js';
 import { auth, allow } from './middleware.js';
-import { getDaysLeft, getLocalDateKey, getLocalHHmm, syncDietReminders, syncExpiryNotifications } from './notifications.js';
+import { doesDietApplyToday, getDaysLeft, getLocalDateKey, getLocalHHmm, syncDietReminders, syncExpiryNotifications } from './notifications.js';
 import {
   STAGE_LABELS,
   buildFollowUpMessage,
@@ -47,7 +47,7 @@ import {
 import premiumRouter from './routes/premium.js';
 import misReportsRouter from './routes/misReports.js';
 import superAdminRouter from './routes/superAdmin.js';
-import { getSystemConfig } from './models/SystemConfig.js';
+import { getSystemConfig, invalidateSystemConfigCache } from './models/SystemConfig.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -543,6 +543,7 @@ function toPublicConfig(cfg) {
       allowAutoWhatsapp: f.allowAutoWhatsapp !== false,
       allowDietReminders: f.allowDietReminders !== false,
     },
+    attendancePrivacyCustomPassword: Boolean(cfg?.attendancePrivacyHash),
   };
 }
 
@@ -803,6 +804,75 @@ app.get('/api/attendance', auth, async (req, res) => {
     .populate('userId', 'name role memberId trainerCode')
     .lean();
   res.json(rows);
+});
+
+async function verifyAttendancePrivacySecret(reqUser, password) {
+  const pwd = String(password || '');
+  if (!pwd) return false;
+  const cfg = await getSystemConfig({ fresh: true });
+  if (cfg?.attendancePrivacyHash) {
+    return bcrypt.compare(pwd, cfg.attendancePrivacyHash);
+  }
+  const actor = await User.findById(reqUser.id).select('password');
+  if (!actor?.password) return false;
+  return bcrypt.compare(pwd, actor.password);
+}
+
+app.post('/api/attendance/privacy/open', auth, allow('owner', 'superadmin'), async (req, res) => {
+  try {
+    const valid = await verifyAttendancePrivacySecret(req.user, req.body?.password);
+    if (!valid) {
+      return res.status(401).json({ message: 'Incorrect password. Attendance remains locked.' });
+    }
+    const rows = await Attendance.find({})
+      .sort({ checkIn: -1 })
+      .limit(180)
+      .populate('userId', 'name role memberId trainerCode')
+      .lean();
+    res.json({ unlocked: true, attendance: rows });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not unlock attendance' });
+  }
+});
+
+app.post('/api/attendance/privacy/close', auth, allow('owner', 'superadmin'), async (req, res) => {
+  try {
+    const valid = await verifyAttendancePrivacySecret(req.user, req.body?.password);
+    if (!valid) {
+      return res.status(401).json({ message: 'Incorrect password. Enter the correct password to close Attendance.' });
+    }
+    res.json({ unlocked: false, closed: true });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not lock attendance' });
+  }
+});
+
+app.post('/api/attendance/privacy/set-password', auth, allow('owner', 'superadmin'), async (req, res) => {
+  try {
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '').trim();
+    const valid = await verifyAttendancePrivacySecret(req.user, currentPassword);
+    if (!valid) {
+      return res.status(401).json({ message: 'Current password is incorrect' });
+    }
+    if (newPassword && newPassword.length < 4) {
+      return res.status(400).json({ message: 'Attendance privacy password must be at least 4 characters (or leave empty to reset to account password)' });
+    }
+    const hash = newPassword ? await bcrypt.hash(newPassword, 12) : '';
+    await SystemConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { attendancePrivacyHash: hash } },
+      { upsert: true }
+    );
+    invalidateSystemConfigCache();
+    res.json({
+      ok: true,
+      attendancePrivacyCustomPassword: Boolean(hash),
+      message: hash ? 'Dedicated Attendance privacy password saved' : 'Reset to account password',
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Could not save attendance password' });
+  }
 });
 
 const handleSelfCheckIn = async (req, res) => {
@@ -1113,6 +1183,13 @@ app.delete('/api/workouts/:id', auth, allow('trainer', 'owner'), async (req, res
 });
 
 // Diet Plans & Meal Timer Confirmations
+const VALID_DIET_DAYS = ['Everyday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const normalizeDietDay = (val) => {
+  const s = String(val || 'Everyday').trim();
+  const matched = VALID_DIET_DAYS.find((d) => d.toLowerCase() === s.toLowerCase());
+  return matched || 'Everyday';
+};
+
 const enrichDietsWithTodayLogs = async (plans) => {
   const todayKey = getLocalDateKey();
   const planIds = plans.map((p) => p._id);
@@ -1125,6 +1202,8 @@ const enrichDietsWithTodayLogs = async (plans) => {
     const todayLog = logMap.get(String(obj._id));
     return {
       ...obj,
+      dayOfWeek: normalizeDietDay(obj.dayOfWeek),
+      appliesToday: doesDietApplyToday(obj),
       confirmedToday: Boolean(todayLog),
       confirmedAt: todayLog?.confirmedAt || null,
     };
@@ -1162,8 +1241,71 @@ app.get('/api/diets', auth, async (req, res) => {
   res.json({ diets: await enrichDietsWithTodayLogs(plans), logs });
 });
 
+app.post('/api/diets/bulk', auth, allow('trainer', 'owner'), async (req, res) => {
+  const { clientId, days = ['Everyday'], meals = [] } = req.body || {};
+  if (!clientId) return res.status(400).json({ message: 'Please select a client' });
+  if (!Array.isArray(meals) || !meals.length) {
+    return res.status(400).json({ message: 'Add at least one meal to the timetable' });
+  }
+  const clientFilter = req.user.role === 'trainer'
+    ? { _id: clientId, role: 'client', trainerId: req.user.id }
+    : { _id: clientId, role: 'client' };
+  const client = await User.findOne(clientFilter);
+  if (!client) return res.status(404).json({ message: 'Assigned client not found' });
+
+  const requestedDays = Array.isArray(days) && days.length ? days.map(normalizeDietDay) : ['Everyday'];
+  const targetDays = requestedDays.includes('Everyday')
+    ? ['Everyday']
+    : [...new Set(requestedDays)];
+
+  const sanitizedMeals = [];
+  for (const m of meals) {
+    const mealName = String(m?.mealName || '').trim();
+    const foodItems = String(m?.foodItems || '').trim();
+    const scheduledTime = String(m?.scheduledTime || '').trim();
+    if (!mealName || !foodItems) {
+      return res.status(400).json({ message: 'Each meal row requires a meal name and food items' });
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduledTime)) {
+      return res.status(400).json({ message: `Meal "${mealName}" time must be HH:mm 24-hour format` });
+    }
+    sanitizedMeals.push({
+      mealName,
+      foodItems,
+      scheduledTime,
+      calories: toNum(m?.calories),
+      notes: String(m?.notes || '').trim(),
+    });
+  }
+
+  const trainerId = req.user.role === 'trainer' ? req.user.id : (client.trainerId || req.user.id);
+  const docsToInsert = [];
+  for (const dayOfWeek of targetDays) {
+    for (const m of sanitizedMeals) {
+      docsToInsert.push({
+        clientId,
+        trainerId,
+        dayOfWeek,
+        ...m,
+      });
+    }
+  }
+
+  const inserted = await DietPlan.insertMany(docsToInsert);
+  await syncDietReminders(client._id);
+  const populated = await DietPlan.find({ _id: { $in: inserted.map((d) => d._id) } })
+    .populate('clientId', 'name memberId')
+    .populate('trainerId', 'name trainerCode')
+    .sort({ scheduledTime: 1 });
+
+  res.status(201).json({
+    createdCount: populated.length,
+    diets: await enrichDietsWithTodayLogs(populated),
+  });
+});
+
 app.post('/api/diets', auth, allow('trainer', 'owner'), async (req, res) => {
-  const { clientId, mealName, foodItems, scheduledTime, calories, notes } = req.body;
+  const { clientId, mealName, foodItems, scheduledTime, calories, notes, dayOfWeek = 'Everyday' } = req.body;
   if (!clientId || !mealName?.trim() || !foodItems?.trim()) {
     return res.status(400).json({ message: 'Client, meal name, and food items are required' });
   }
@@ -1180,6 +1322,7 @@ app.post('/api/diets', auth, allow('trainer', 'owner'), async (req, res) => {
   const diet = await DietPlan.create({
     clientId,
     trainerId,
+    dayOfWeek: normalizeDietDay(dayOfWeek),
     mealName: mealName.trim(),
     foodItems: foodItems.trim(),
     scheduledTime: String(scheduledTime),
@@ -1190,7 +1333,7 @@ app.post('/api/diets', auth, allow('trainer', 'owner'), async (req, res) => {
   const populated = await DietPlan.findById(diet._id)
     .populate('clientId', 'name memberId')
     .populate('trainerId', 'name trainerCode');
-  if (diet.scheduledTime > getLocalHHmm()) {
+  if (doesDietApplyToday(diet) && diet.scheduledTime > getLocalHHmm()) {
     await triggerAutoWhatsAppEvent({
       client,
       stage: 'diet_assigned',
@@ -1214,15 +1357,17 @@ app.patch('/api/diets/:id', auth, allow('trainer', 'owner'), async (req, res) =>
   if (req.user.role === 'trainer' && String(diet.trainerId) !== req.user.id) {
     return res.status(403).json({ message: 'You can only update your own diet plans' });
   }
-  const { mealName, foodItems, scheduledTime, calories, notes, active } = req.body;
+  const { mealName, foodItems, scheduledTime, calories, notes, active, dayOfWeek } = req.body;
   const resetTodayReminder =
     (scheduledTime !== undefined && String(scheduledTime) !== diet.scheduledTime) ||
+    (dayOfWeek !== undefined && normalizeDietDay(dayOfWeek) !== diet.dayOfWeek) ||
     (mealName?.trim() && mealName.trim() !== diet.mealName) ||
     (foodItems?.trim() && foodItems.trim() !== diet.foodItems) ||
     (active === true && diet.active === false);
 
   if (mealName?.trim()) diet.mealName = mealName.trim();
   if (foodItems?.trim()) diet.foodItems = foodItems.trim();
+  if (dayOfWeek !== undefined) diet.dayOfWeek = normalizeDietDay(dayOfWeek);
   if (scheduledTime !== undefined) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(scheduledTime))) {
       return res.status(400).json({ message: 'Scheduled time must be HH:mm' });
@@ -1247,7 +1392,7 @@ app.patch('/api/diets/:id', auth, allow('trainer', 'owner'), async (req, res) =>
   const populated = await DietPlan.findById(diet._id)
     .populate('clientId', 'name memberId')
     .populate('trainerId', 'name trainerCode');
-  if (diet.active !== false && diet.scheduledTime > getLocalHHmm()) {
+  if (diet.active !== false && doesDietApplyToday(diet) && diet.scheduledTime > getLocalHHmm()) {
     const dietClient = await User.findById(diet.clientId)
       .populate('trainerId', 'name')
       .select('name memberId plan startDate expiryDate phone whatsappNumber whatsappOptIn trainerId');

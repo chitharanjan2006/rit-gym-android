@@ -1,4 +1,15 @@
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const DIET_DAYS = ['Everyday', ...DAYS];
+
+export const getTodayWeekdayName = (nowMs = Date.now()) => {
+  const idx = new Date(nowMs).getDay();
+  return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][idx];
+};
+
+export const doesDietApplyToday = (diet, nowMs = Date.now()) => {
+  const day = diet?.dayOfWeek || 'Everyday';
+  return day === 'Everyday' || day === getTodayWeekdayName(nowMs);
+};
 export const WORKOUT_STATUSES = ['Planned', 'In Progress', 'Completed'];
 export const SPECIALTIES = [
   'Strength & Conditioning',
@@ -42,7 +53,10 @@ export const formatTime12 = (hhmm = '') => {
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
 };
 
-export const getMealTimerState = (scheduledTime, confirmedToday, nowMs = Date.now()) => {
+export const getMealTimerState = (scheduledTime, confirmedToday, nowMs = Date.now(), dayOfWeek = 'Everyday') => {
+  if (!doesDietApplyToday({ dayOfWeek }, nowMs)) {
+    return { status: 'other_day', diffSec: 0, countdown: String(dayOfWeek || '').slice(0, 3) || 'Scheduled' };
+  }
   if (confirmedToday) return { status: 'confirmed', diffSec: 0, countdown: 'Done' };
   const [hh, mm] = String(scheduledTime || '00:00').split(':').map(Number);
   const now = new Date(nowMs);

@@ -1,5 +1,5 @@
 {
-  "nativeVersionCode": 5,
-  "nativeVersionName": "1.0.4",
-  "releaseNotes": "Instagram-style floating external notifications + background sync + 6 custom color themes including Daylight Light."
+  "nativeVersionCode": 6,
+  "nativeVersionName": "1.0.5",
+  "releaseNotes": "Live trainer-to-client auto sync, solid professional theme (no glass blur), automatic updates, Mon-Sun multi-meal diet timetable & encrypted Attendance privacy lock."
 }

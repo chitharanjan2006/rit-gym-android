@@ -25,6 +25,7 @@ const systemConfigSchema = new mongoose.Schema({
     allowAutoWhatsapp: { type: Boolean, default: true },
     allowDietReminders: { type: Boolean, default: true },
   },
+  attendancePrivacyHash: { type: String, default: '' },
   auditLogs: { type: [auditEntrySchema], default: [] },
 }, { timestamps: true });
 

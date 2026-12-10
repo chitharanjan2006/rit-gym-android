@@ -5,7 +5,7 @@ import {
   LogOut, Menu, MessageCircle, Palette, Plus, Search, Settings, ShieldCheck, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
-import { dateDiff, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
+import { dateDiff, doesDietApplyToday, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
 import {
   AttendancePage, ClientTable, ConfirmModal, Modal, NotificationsPage, ProfilePage,
   StatusPill, ThemeSelector, WorkoutPage,
@@ -78,6 +78,9 @@ export default function App() {
   const [dueAlertMeal, setDueAlertMeal] = useState(null);
   const [updatePrompt, setUpdatePrompt] = useState(null);
   const [theme, setTheme] = useState(() => getSavedTheme());
+  const [attendanceUnlocked, setAttendanceUnlocked] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [privacyError, setPrivacyError] = useState('');
   const alertedMealsRef = useRef(new Set());
   const seenNotifIdsRef = useRef(new Set());
   const notifSeededRef = useRef(false);
@@ -128,6 +131,8 @@ export default function App() {
     setGymWhatsapp('');
     setWaTarget(null);
     setDueAlertMeal(null);
+    setAttendanceUnlocked(false);
+    setPrivacyError('');
     alertedMealsRef.current.clear();
     seenNotifIdsRef.current.clear();
     notifSeededRef.current = false;
@@ -195,10 +200,12 @@ export default function App() {
     }
   };
 
-  const loadData = async (activeToken = token) => {
+  const loadData = async (activeToken = token, { silent = false } = {}) => {
     if (!activeToken) return;
-    setLoading(true);
-    setErrorMsg('');
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg('');
+    }
     try {
       let role = user?.role;
       if (!role) {
@@ -250,11 +257,11 @@ export default function App() {
     } catch (err) {
       if (/sign in|expired/i.test(err.message)) {
         clearSession();
-      } else {
+      } else if (!silent) {
         setErrorMsg(err.message);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -342,17 +349,12 @@ export default function App() {
         }
 
         if (hasNewerWebBuild) {
-          const updateKey = `ota:${remoteBuildId}`;
-          if (manual || dismissedUpdateKeyRef.current !== updateKey) {
-            setUpdatePrompt({
-              key: updateKey,
-              kind: 'ota',
-              buildId: remoteBuildId,
-              nativeVersionName: remote?.nativeVersionName || remote?.version || '1.0',
-              releaseNotes: remote?.releaseNotes || 'Latest UI improvements and fixes are ready to apply.',
-              updating: false,
-              statusText: '',
-            });
+          // Automatic silent OTA live bundle update on Android phones when source changes
+          const otaRes = await livePlugin.syncFromServer({ apiBaseUrl: apiBase, currentBuildId });
+          if (otaRes?.updated) {
+            notify('App updated to latest version!');
+          } else if (manual) {
+            notify(otaRes?.error ? `Update check failed: ${otaRes.error}` : 'Mobile app is already up to date');
           }
           return;
         }
@@ -362,18 +364,14 @@ export default function App() {
       }
 
       if (hasNewerWebBuild) {
-        const updateKey = `web:${remoteBuildId}`;
-        if (manual || dismissedUpdateKeyRef.current !== updateKey) {
-          setUpdatePrompt({
-            key: updateKey,
-            kind: 'web',
-            buildId: remoteBuildId,
-            nativeVersionName: remote?.nativeVersionName || remote?.version || 'Latest',
-            releaseNotes: remote?.releaseNotes || 'A new version is live. Reload now to apply the latest update.',
-            updating: false,
-            statusText: '',
-          });
+        const lastAutoBuild = sessionStorage.getItem('ritAutoReloadedBuild');
+        if (lastAutoBuild !== remoteBuildId) {
+          sessionStorage.setItem('ritAutoReloadedBuild', remoteBuildId);
+          notify('Applying new app update…');
+          window.location.reload();
+          return;
         }
+        if (manual) window.location.reload();
         return;
       }
 
@@ -487,7 +485,7 @@ export default function App() {
     return () => clearInterval(id);
   }, [token, user?.role, whatsappData?.session?.status]);
 
-  // Live notification permission + 25s Instagram-style external notification polling for ALL roles
+  // Real-time cross-portal sync (Trainer <-> Client <-> Owner) + Instagram-style external notification polling
   useEffect(() => {
     if (!token || !user?.role) return undefined;
     if (getNativeDietPlugin()) {
@@ -496,18 +494,16 @@ export default function App() {
       });
     }
 
-    const pollServerNotifications = async () => {
-      try {
-        const res = await apiRequest('/notifications', token);
-        syncNotificationFeed(res.notifications || [], res.unreadCount || 0, token);
-      } catch {
-        // Ignore transient background network errors
-      }
+    const syncPortalLive = () => {
+      if (document.visibilityState === 'hidden') return;
+      loadData(token, { silent: true });
     };
 
-    const id = setInterval(pollServerNotifications, 25_000);
+    const id = setInterval(syncPortalLive, 15_000);
     const onVis = () => {
-      if (document.visibilityState === 'visible') pollServerNotifications();
+      if (document.visibilityState === 'visible') {
+        loadData(token, { silent: true });
+      }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
@@ -532,8 +528,8 @@ export default function App() {
       let triggeredInApp = false;
 
       for (const d of diets) {
-        if (d.active === false || d.confirmedToday) continue;
-        const state = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs);
+        if (d.active === false || d.confirmedToday || !doesDietApplyToday(d, nowMs)) continue;
+        const state = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs, d.dayOfWeek);
         const alertKey = `${d._id}:${todayKey}`;
         if (state.status === 'due' && !alertedMealsRef.current.has(alertKey)) {
           alertedMealsRef.current.add(alertKey);
@@ -549,6 +545,7 @@ export default function App() {
               body: JSON.stringify({ currentHHmm: hhmm }),
             })
               .then((res) => {
+                (res.notifications || []).forEach((n) => n?._id && seenNotifIdsRef.current.add(String(n._id)));
                 setNotifications(res.notifications || []);
                 setUnreadCount(res.unreadCount || 0);
               })
@@ -934,6 +931,9 @@ export default function App() {
       if (id) {
         await apiRequest(`/diets/${id}`, token, { method: 'PATCH', body: JSON.stringify(form) });
         notify('Diet meal updated');
+      } else if (Array.isArray(form?.meals)) {
+        const res = await apiRequest('/diets/bulk', token, { method: 'POST', body: JSON.stringify(form) });
+        notify(`Scheduled ${res.createdCount || form.meals.length} timetable meal(s)`);
       } else {
         await apiRequest('/diets', token, { method: 'POST', body: JSON.stringify(form) });
         notify('Diet timer scheduled');
@@ -947,6 +947,70 @@ export default function App() {
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const unlockAttendanceWithPassword = async (password) => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      const res = await apiRequest('/attendance/privacy/open', token, {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      });
+      if (Array.isArray(res.attendance)) {
+        setAttendance(res.attendance);
+      }
+      setAttendanceUnlocked(true);
+      notify('Attendance page opened');
+      return true;
+    } catch (err) {
+      setPrivacyError(err.message || 'Incorrect password');
+      return false;
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const closeAttendanceWithPassword = async (password) => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      await apiRequest('/attendance/privacy/close', token, {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      });
+      setAttendanceUnlocked(false);
+      setPage('Dashboard');
+      notify('Attendance locked & closed for privacy');
+      return true;
+    } catch (err) {
+      setPrivacyError(err.message || 'Incorrect password');
+      return false;
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const saveAttendancePrivacyPassword = async ({ currentPassword, newPassword }) => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      const res = await apiRequest('/attendance/privacy/set-password', token, {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setPublicConfig((prev) => ({
+        ...prev,
+        attendancePrivacyCustomPassword: Boolean(res.attendancePrivacyCustomPassword),
+      }));
+      notify(res.message || 'Attendance privacy password saved');
+      return true;
+    } catch (err) {
+      setPrivacyError(err.message || 'Could not update password');
+      return false;
+    } finally {
+      setPrivacyBusy(false);
     }
   };
 
@@ -1723,9 +1787,14 @@ export default function App() {
 
           {isAdmin && page === 'Attendance' && (
             <AttendancePage
-              attendance={attendance}
-              clients={clients}
-              trainers={trainers}
+              attendance={attendanceUnlocked ? attendance : []}
+              unlocked={attendanceUnlocked}
+              privacyBusy={privacyBusy}
+              privacyError={privacyError}
+              customPrivacyPassword={Boolean(publicConfig?.attendancePrivacyCustomPassword)}
+              onUnlockAttendance={unlockAttendanceWithPassword}
+              onCloseAttendance={closeAttendanceWithPassword}
+              onSetPrivacyPassword={saveAttendancePrivacyPassword}
               onMarkUser={handleMarkAttendance}
               onIdAttendance={handleOwnerIdAttendance}
               busy={busy}

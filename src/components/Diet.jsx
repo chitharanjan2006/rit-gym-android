@@ -1,15 +1,25 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import {
-  AlarmClock, Bell, BellRing, Check, CheckCircle2, ChevronDown, ChevronRight,
+  AlarmClock, Bell, BellRing, Calendar, Check, CheckCircle2, ChevronDown, ChevronRight,
   Edit3, Plus, Search, Trash2, Utensils,
 } from 'lucide-react';
-import { fmtDate, fmtTime, formatTime12, getMealTimerState, initials } from '../utils';
+import {
+  DAYS, DIET_DAYS, doesDietApplyToday, fmtDate, fmtTime, formatTime12,
+  getMealTimerState, getTodayWeekdayName, initials,
+} from '../utils';
 import {
   getExternalNotificationPermission,
   requestExternalNotificationPermission,
   syncExternalMealSchedule,
 } from '../utils/mealNotifications';
 import { Field, Modal, PanelHeader } from './Shared';
+
+const MEAL_PRESETS = [
+  { mealName: 'Breakfast', scheduledTime: '08:00', foodItems: '' },
+  { mealName: 'Lunch', scheduledTime: '13:00', foodItems: '' },
+  { mealName: 'Pre-Workout', scheduledTime: '17:00', foodItems: '' },
+  { mealName: 'Dinner', scheduledTime: '20:30', foodItems: '' },
+];
 
 export function playDietAlertSound() {
   try {
@@ -38,9 +48,9 @@ export const DietTimerBanner = memo(function DietTimerBanner({ diets = [], nowMs
   const [localNowMs, setLocalNowMs] = useState(() => Date.now());
   const [extPermission, setExtPermission] = useState('default');
   const nowMs = externalNowMs ?? localNowMs;
-  const activePlans = diets.filter((d) => d.active !== false);
+  const activePlans = diets.filter((d) => d.active !== false && doesDietApplyToday(d, nowMs));
   const hasPendingUpcoming = activePlans.some(
-    (d) => !d.confirmedToday && getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs).status === 'upcoming'
+    (d) => !d.confirmedToday && getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs, d.dayOfWeek).status === 'upcoming'
   );
 
   useEffect(() => {
@@ -63,9 +73,11 @@ export const DietTimerBanner = memo(function DietTimerBanner({ diets = [], nowMs
 
   if (!activePlans.length) return null;
 
-  const dueMeal = activePlans.find((d) => getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs).status === 'due');
+  const dueMeal = activePlans.find(
+    (d) => getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs, d.dayOfWeek).status === 'due'
+  );
   const upcomingMeal = !dueMeal
-    ? activePlans.find((d) => getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs).status === 'upcoming')
+    ? activePlans.find((d) => getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs, d.dayOfWeek).status === 'upcoming')
     : null;
 
   const target = dueMeal || upcomingMeal;
@@ -74,7 +86,7 @@ export const DietTimerBanner = memo(function DietTimerBanner({ diets = [], nowMs
       <div className="diet-banner done">
         <div className="diet-banner-icon"><CheckCircle2 size={20} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <b>All diet meals confirmed today</b>
+          <b>All diet meals confirmed today ({getTodayWeekdayName(nowMs)})</b>
           <small>Your trainer has received your meal confirmations.</small>
         </div>
         {(extPermission === 'default' || extPermission === 'denied') && (
@@ -86,7 +98,7 @@ export const DietTimerBanner = memo(function DietTimerBanner({ diets = [], nowMs
     );
   }
 
-  const state = getMealTimerState(target.scheduledTime, target.confirmedToday, nowMs);
+  const state = getMealTimerState(target.scheduledTime, target.confirmedToday, nowMs, target.dayOfWeek);
   const isDue = state.status === 'due';
 
   return (
@@ -150,8 +162,9 @@ export function DietAlertModal({ meal, onConfirm, onDismiss, busy }) {
 
 export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) {
   const editing = Boolean(initial?._id);
+  const [clientId, setClientId] = useState(initial?.clientId?._id || initial?.clientId || clients[0]?._id || '');
   const [form, setForm] = useState({
-    clientId: initial?.clientId?._id || initial?.clientId || clients[0]?._id || '',
+    dayOfWeek: initial?.dayOfWeek || 'Everyday',
     mealName: initial?.mealName || '',
     scheduledTime: initial?.scheduledTime || '08:00',
     foodItems: initial?.foodItems || '',
@@ -159,67 +172,239 @@ export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) 
     notes: initial?.notes || '',
   });
 
-  const submit = (e) => {
-    e.preventDefault();
-    onSave(form, initial?._id);
+  // Bulk timetable state when adding multiple meals across Mon-Sun
+  const [selectedDays, setSelectedDays] = useState(['Everyday']);
+  const [mealRows, setMealRows] = useState([
+    { mealName: 'Breakfast', scheduledTime: '08:00', foodItems: '', calories: '', notes: '' },
+  ]);
+
+  const toggleDay = (day) => {
+    if (day === 'Everyday') {
+      setSelectedDays(['Everyday']);
+      return;
+    }
+    setSelectedDays((prev) => {
+      const filtered = prev.filter((d) => d !== 'Everyday');
+      const next = filtered.includes(day) ? filtered.filter((d) => d !== day) : [...filtered, day];
+      return next.length ? next : ['Everyday'];
+    });
   };
 
-  return (
-    <Modal title={editing ? `Edit ${initial.mealName}` : 'Add timed diet meal'} close={onClose}>
-      <form className="form-grid" onSubmit={submit}>
-        {!editing && (
+  const updateRow = (idx, patch) => {
+    setMealRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  };
+
+  const addRow = (preset = null) => {
+    setMealRows((prev) => [
+      ...prev,
+      {
+        mealName: preset?.mealName || '',
+        scheduledTime: preset?.scheduledTime || '12:00',
+        foodItems: preset?.foodItems || '',
+        calories: '',
+        notes: '',
+      },
+    ]);
+  };
+
+  const removeRow = (idx) => {
+    setMealRows((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (editing) {
+      onSave({ clientId, ...form }, initial._id);
+    } else {
+      onSave({ clientId, days: selectedDays, meals: mealRows }, null);
+    }
+  };
+
+  if (editing) {
+    return (
+      <Modal title={`Edit ${initial.mealName}`} close={onClose}>
+        <form className="form-grid" onSubmit={submit}>
           <label className="field wide">
-            <span>Client</span>
-            <select value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} required>
-              <option value="">Select client</option>
-              {clients.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} (ID {c.memberId || '—'})
-                </option>
+            <span>Timetable Day (Monday – Sunday)</span>
+            <select value={form.dayOfWeek} onChange={(e) => setForm({ ...form, dayOfWeek: e.target.value })}>
+              {DIET_DAYS.map((d) => (
+                <option key={d} value={d}>{d}</option>
               ))}
             </select>
           </label>
-        )}
-        <Field
-          label="Meal name"
-          value={form.mealName}
-          onChange={(v) => setForm({ ...form, mealName: v })}
-          placeholder="e.g. Breakfast / Pre-Workout"
-          required
-        />
-        <Field
-          label="Alert time"
-          type="time"
-          value={form.scheduledTime}
-          onChange={(v) => setForm({ ...form, scheduledTime: v })}
-          required
-        />
-        <label className="field wide">
-          <span>Diet food items</span>
-          <textarea
-            value={form.foodItems}
-            onChange={(e) => setForm({ ...form, foodItems: e.target.value })}
-            placeholder="e.g. 50g oats, 4 boiled egg whites, 1 banana"
+          <Field
+            label="Meal name"
+            value={form.mealName}
+            onChange={(v) => setForm({ ...form, mealName: v })}
+            placeholder="e.g. Breakfast / Pre-Workout"
             required
           />
+          <Field
+            label="Alert time"
+            type="time"
+            value={form.scheduledTime}
+            onChange={(v) => setForm({ ...form, scheduledTime: v })}
+            required
+          />
+          <label className="field wide">
+            <span>Diet food items</span>
+            <textarea
+              value={form.foodItems}
+              onChange={(e) => setForm({ ...form, foodItems: e.target.value })}
+              placeholder="e.g. 50g oats, 4 boiled egg whites, 1 banana"
+              required
+            />
+          </label>
+          <Field
+            label="Calories (optional)"
+            type="number"
+            value={form.calories}
+            onChange={(v) => setForm({ ...form, calories: v })}
+            placeholder="e.g. 420"
+          />
+          <Field
+            label="Coach note (optional)"
+            value={form.notes}
+            onChange={(v) => setForm({ ...form, notes: v })}
+            placeholder="e.g. Drink 500ml water"
+          />
+          <div className="form-actions">
+            <button className="btn-outline" onClick={onClose} type="button">Cancel</button>
+            <button className="btn-primary" disabled={busy} type="submit">
+              {busy ? 'Saving…' : 'Save changes'} <Check size={16} />
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title="Schedule Monday – Sunday Diet Timetable" close={onClose}>
+      <form className="form-grid" onSubmit={submit}>
+        <label className="field wide">
+          <span>Client</span>
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+            <option value="">Select client</option>
+            {clients.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name} (ID {c.memberId || '—'})
+              </option>
+            ))}
+          </select>
         </label>
-        <Field
-          label="Calories (optional)"
-          type="number"
-          value={form.calories}
-          onChange={(v) => setForm({ ...form, calories: v })}
-          placeholder="e.g. 420"
-        />
-        <Field
-          label="Coach note (optional)"
-          value={form.notes}
-          onChange={(v) => setForm({ ...form, notes: v })}
-          placeholder="e.g. Drink 500ml water"
-        />
+
+        <div className="field wide">
+          <span>Select Day(s) · Monday to Sunday Timetable</span>
+          <div className="diet-day-strip" style={{ marginBottom: 0 }}>
+            {DIET_DAYS.map((day) => {
+              const active = selectedDays.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className={`diet-day-pill ${active ? 'active' : ''}`}
+                  onClick={() => toggleDay(day)}
+                >
+                  {day === 'Everyday' ? 'Everyday (Mon–Sun)' : day.slice(0, 3)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="field wide">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span>Meals List ({mealRows.length} meal{mealRows.length === 1 ? '' : 's'})</span>
+            <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+              {MEAL_PRESETS.map((p) => (
+                <button
+                  key={p.mealName}
+                  type="button"
+                  className="tpl-var-chip"
+                  onClick={() => addRow(p)}
+                >
+                  + {p.mealName}
+                </button>
+              ))}
+              <button type="button" className="btn-outline small" onClick={() => addRow()}>
+                <Plus size={13} /> Add meal row
+              </button>
+            </div>
+          </div>
+
+          <div className="diet-bulk-list">
+            {mealRows.map((row, idx) => (
+              <div className="diet-bulk-row" key={idx}>
+                <div className="diet-bulk-head">
+                  <b>MEAL #{idx + 1}</b>
+                  {mealRows.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-btn small danger-hover"
+                      onClick={() => removeRow(idx)}
+                      title="Remove meal row"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+                <label className="field">
+                  <span>Meal name</span>
+                  <input
+                    value={row.mealName}
+                    onChange={(e) => updateRow(idx, { mealName: e.target.value })}
+                    placeholder="e.g. Breakfast"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Alert time</span>
+                  <input
+                    type="time"
+                    value={row.scheduledTime}
+                    onChange={(e) => updateRow(idx, { scheduledTime: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="field wide">
+                  <span>Food items</span>
+                  <input
+                    value={row.foodItems}
+                    onChange={(e) => updateRow(idx, { foodItems: e.target.value })}
+                    placeholder="e.g. 50g oats, 4 boiled eggs, 1 banana"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Calories (optional)</span>
+                  <input
+                    type="number"
+                    value={row.calories}
+                    onChange={(e) => updateRow(idx, { calories: e.target.value })}
+                    placeholder="e.g. 420"
+                  />
+                </label>
+                <label className="field">
+                  <span>Coach note (optional)</span>
+                  <input
+                    value={row.notes}
+                    onChange={(e) => updateRow(idx, { notes: e.target.value })}
+                    placeholder="e.g. Drink 500ml water"
+                  />
+                </label>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div className="form-actions">
           <button className="btn-outline" onClick={onClose} type="button">Cancel</button>
-          <button className="btn-primary" disabled={busy || (!editing && !clients.length)} type="submit">
-            {busy ? 'Saving…' : editing ? 'Save changes' : 'Set diet timer'} <Check size={16} />
+          <button className="btn-primary" disabled={busy || !clients.length} type="submit">
+            {busy
+              ? 'Saving…'
+              : `Save ${mealRows.length * selectedDays.length} timetable meal${mealRows.length * selectedDays.length === 1 ? '' : 's'}`}
+            <Check size={16} />
           </button>
         </div>
       </form>
@@ -238,13 +423,15 @@ export function DietPage({
   onConfirmMeal,
   busy,
 }) {
+  const isStaff = user?.role === 'trainer' || user?.role === 'owner';
   const [query, setQuery] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('All');
+  const [selectedDay, setSelectedDay] = useState(() => (isStaff ? 'All' : 'Today'));
   const [expandedClients, setExpandedClients] = useState({});
   const [showConfirmationsModal, setShowConfirmationsModal] = useState(false);
   const [localNowMs, setLocalNowMs] = useState(() => Date.now());
   const nowMs = externalNowMs ?? localNowMs;
-  const isStaff = user?.role === 'trainer' || user?.role === 'owner';
+  const todayWeekday = getTodayWeekdayName(nowMs);
 
   useEffect(() => {
     if (externalNowMs !== undefined || !diets.some((d) => d.active !== false && !d.confirmedToday)) return undefined;
@@ -275,12 +462,20 @@ export function DietPage({
       if (isStaff && selectedClientId !== 'All' && cId !== selectedClientId) {
         return false;
       }
+      const mealDay = d.dayOfWeek || 'Everyday';
+      if (selectedDay === 'Today') {
+        if (mealDay !== 'Everyday' && mealDay !== todayWeekday) return false;
+      } else if (selectedDay === 'Everyday') {
+        if (mealDay !== 'Everyday') return false;
+      } else if (selectedDay !== 'All') {
+        if (mealDay !== selectedDay && mealDay !== 'Everyday') return false;
+      }
       if (!q) return true;
-      return `${d.mealName} ${d.foodItems} ${d.clientId?.name || ''} ${d.clientId?.memberId || ''}`
+      return `${d.mealName} ${d.foodItems} ${mealDay} ${d.clientId?.name || ''} ${d.clientId?.memberId || ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [diets, isStaff, selectedClientId, query]);
+  }, [diets, isStaff, selectedClientId, selectedDay, todayWeekday, query]);
 
   const clientGroups = useMemo(() => {
     if (!isStaff) return [];
@@ -307,13 +502,33 @@ export function DietPage({
         let confirmedCount = 0;
         let dueCount = 0;
         for (const m of meals) {
-          if (m.confirmedToday) confirmedCount += 1;
-          else if (getMealTimerState(m.scheduledTime, m.confirmedToday, nowMs).status === 'due') dueCount += 1;
+          if (m.confirmedToday && doesDietApplyToday(m, nowMs)) confirmedCount += 1;
+          else if (getMealTimerState(m.scheduledTime, m.confirmedToday, nowMs, m.dayOfWeek).status === 'due') dueCount += 1;
         }
         return { ...group, meals, confirmedCount, dueCount };
       })
       .sort((a, b) => a.clientName.localeCompare(b.clientName));
   }, [filteredDiets, isStaff, nowMs]);
+
+  const dayTabs = useMemo(() => {
+    const countFor = (day) =>
+      diets.filter((d) => {
+        if (isStaff && selectedClientId !== 'All' && String(d.clientId?._id || d.clientId) !== selectedClientId) {
+          return false;
+        }
+        const mDay = d.dayOfWeek || 'Everyday';
+        if (day === 'All') return true;
+        if (day === 'Today') return mDay === 'Everyday' || mDay === todayWeekday;
+        if (day === 'Everyday') return mDay === 'Everyday';
+        return mDay === day || mDay === 'Everyday';
+      }).length;
+    return [
+      { id: 'Today', label: `Today (${todayWeekday.slice(0, 3)})`, count: countFor('Today') },
+      { id: 'All', label: 'All Week', count: countFor('All') },
+      ...DAYS.map((d) => ({ id: d, label: d.slice(0, 3), count: countFor(d) })),
+      { id: 'Everyday', label: 'Everyday', count: countFor('Everyday') },
+    ];
+  }, [diets, isStaff, selectedClientId, todayWeekday]);
 
   const forceExpandAll = Boolean(query.trim()) || selectedClientId !== 'All';
   const isGroupExpanded = (group, idx) => {
@@ -338,7 +553,9 @@ export function DietPage({
   };
 
   const renderDietRow = (d, includeClientName = false) => {
-    const timer = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs);
+    const timer = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs, d.dayOfWeek);
+    const dayTag = (d.dayOfWeek || 'Everyday') === 'Everyday' ? 'Everyday' : d.dayOfWeek.slice(0, 3);
+    const appliesToday = doesDietApplyToday(d, nowMs);
     return (
       <div className="diet-row" key={d._id}>
         <div className="diet-time-box">
@@ -348,6 +565,7 @@ export function DietPage({
         <div className="mini-name" style={{ flex: 1 }}>
           <b>
             {d.mealName}
+            <span className="diet-day-tag">{dayTag}</span>
             {includeClientName && d.clientId?.name ? ` · ${d.clientId.name}` : ''}
           </b>
           <small>{d.foodItems}{d.calories ? ` · ${d.calories} kcal` : ''}</small>
@@ -356,8 +574,22 @@ export function DietPage({
 
         {isStaff ? (
           <div className="row-actions">
-            <span className={`status-pill ${d.confirmedToday ? 'success' : timer.status === 'due' ? 'warning' : 'neutral'}`}>
-              {d.confirmedToday ? `Confirmed ${fmtTime(d.confirmedAt)}` : timer.status === 'due' ? 'Due' : 'Pending'}
+            <span
+              className={`status-pill ${
+                appliesToday && d.confirmedToday
+                  ? 'success'
+                  : timer.status === 'due'
+                    ? 'warning'
+                    : 'neutral'
+              }`}
+            >
+              {appliesToday && d.confirmedToday
+                ? `Confirmed ${fmtTime(d.confirmedAt)}`
+                : timer.status === 'due'
+                  ? 'Due'
+                  : timer.status === 'other_day'
+                    ? d.dayOfWeek.slice(0, 3)
+                    : 'Pending'}
             </span>
             <button className="icon-btn small" onClick={() => onEditDiet(d)} title="Edit" type="button">
               <Edit3 size={14} />
@@ -366,6 +598,10 @@ export function DietPage({
               <Trash2 size={14} />
             </button>
           </div>
+        ) : !appliesToday ? (
+          <span className="status-pill neutral">
+            <Calendar size={12} /> {d.dayOfWeek}
+          </span>
         ) : d.confirmedToday ? (
           <span className="status-pill success">
             <Check size={12} /> Confirmed {fmtTime(d.confirmedAt)}
@@ -393,7 +629,7 @@ export function DietPage({
           <div className="search-box">
             <Search size={17} />
             <input
-              placeholder="Search diet meals or client name…"
+              placeholder="Search diet meals, day or client name…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -413,7 +649,7 @@ export function DietPage({
             </select>
           )}
           <button className="btn-primary" onClick={() => onAddDiet?.()} type="button">
-            <Plus size={16} /> Add diet meal
+            <Plus size={16} /> Add meal timetable
           </button>
           <button className="btn-outline" onClick={() => setShowConfirmationsModal(true)} type="button">
             <CheckCircle2 size={16} /> Meal confirmations ({dietLogs.length})
@@ -421,13 +657,30 @@ export function DietPage({
         </div>
       )}
 
+      <div className="diet-day-strip" role="tablist" aria-label="Monday to Sunday Timetable">
+        {dayTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`diet-day-pill ${selectedDay === t.id ? 'active' : ''}`}
+            onClick={() => setSelectedDay(t.id)}
+          >
+            {t.label} <span>({t.count})</span>
+          </button>
+        ))}
+      </div>
+
       <div className="panel">
         <PanelHeader
-          title={isStaff ? `Scheduled meals by client (${clientGroups.length})` : 'Daily diet schedule'}
+          title={
+            isStaff
+              ? `Monday–Sunday Timetable by Client (${clientGroups.length})`
+              : `${selectedDay === 'Today' ? `${todayWeekday} Schedule` : selectedDay === 'All' ? 'Monday–Sunday Diet Timetable' : `${selectedDay} Diet Schedule`}`
+          }
           subtitle={
             isStaff
-              ? 'Tap any client to expand or collapse their daily meal schedule'
-              : 'Tap confirm after eating to notify your trainer'
+              ? 'Tap any client to expand or collapse their weekly meal schedule'
+              : 'Tap confirm on today’s meal after eating to notify your trainer'
           }
           action={isStaff && clientGroups.length > 1 && !forceExpandAll ? (areAllExpanded ? 'Collapse all' : 'Expand all') : undefined}
           onAction={isStaff && clientGroups.length > 1 && !forceExpandAll ? () => setAllGroupsExpanded(!areAllExpanded) : undefined}
@@ -466,7 +719,7 @@ export function DietPage({
                         type="button"
                         className="btn-outline small"
                         onClick={() => onAddDiet?.(group.clientObj)}
-                        title={`Add meal for ${group.clientName}`}
+                        title={`Add meals for ${group.clientName}`}
                       >
                         <Plus size={14} /> Add
                       </button>
@@ -483,7 +736,7 @@ export function DietPage({
             })}
             {!clientGroups.length && (
               <div className="empty-state">
-                No diet meals scheduled yet. Tap &quot;+ Add diet meal&quot; to set a meal timer.
+                No diet meals scheduled for this day filter. Tap &quot;+ Add meal timetable&quot; to assign multiple meals.
               </div>
             )}
           </div>
@@ -491,7 +744,7 @@ export function DietPage({
           <>
             {filteredDiets.map((d) => renderDietRow(d, false))}
             {!filteredDiets.length && (
-              <div className="empty-state">No diet meals assigned yet.</div>
+              <div className="empty-state">No diet meals scheduled for {selectedDay}.</div>
             )}
           </>
         )}

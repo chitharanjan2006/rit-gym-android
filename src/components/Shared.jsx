@@ -912,18 +912,117 @@ function AttendanceColumn({
 
 export function AttendancePage({
   attendance = [],
+  unlocked = false,
+  privacyBusy = false,
+  privacyError = '',
+  customPrivacyPassword = false,
+  onUnlockAttendance,
+  onCloseAttendance,
+  onSetPrivacyPassword,
   onMarkUser,
   onIdAttendance,
   busy = false,
 }) {
+  const [openPassword, setOpenPassword] = useState('');
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [closePassword, setClosePassword] = useState('');
+  const [setPwdOpen, setSetPwdOpen] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+
+  if (!unlocked) {
+    const handleOpenSubmit = async (e) => {
+      e.preventDefault();
+      if (!openPassword) return;
+      const ok = await onUnlockAttendance?.(openPassword);
+      if (ok) setOpenPassword('');
+    };
+
+    return (
+      <div className="att-privacy-gate">
+        <div className="att-privacy-icon"><Lock size={26} /></div>
+        <div className="att-privacy-badge"><Lock size={12} /> ENCRYPTED PRIVACY GATE</div>
+        <h3>Attendance Page Locked</h3>
+        <p>
+          For member privacy, check-in details, IDs, and attendance logs are encrypted behind your{' '}
+          {customPrivacyPassword ? 'Attendance Privacy Password' : 'Account Password'}. Enter password to open.
+        </p>
+        <form onSubmit={handleOpenSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <input
+            type="password"
+            value={openPassword}
+            onChange={(e) => setOpenPassword(e.target.value)}
+            placeholder="Enter password to open Attendance"
+            required
+            autoFocus
+            style={{
+              background: 'var(--input-bg)',
+              border: '1px solid var(--line)',
+              borderRadius: 10,
+              padding: '12px 14px',
+              color: 'var(--white)',
+              fontSize: 14,
+              outline: 0,
+            }}
+          />
+          {privacyError && <p className="error-text" style={{ margin: 0 }}>{privacyError}</p>}
+          <button className="btn-primary full" disabled={privacyBusy} type="submit">
+            <Lock size={15} /> {privacyBusy ? 'Unlocking…' : 'Open Attendance Page'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   const todayRows = attendance.filter((a) => isSameDay(a.checkIn));
   const clientLogs = attendance.filter((a) => a.role !== 'trainer');
   const trainerLogs = attendance.filter((a) => a.role === 'trainer');
   const clientTodayCount = todayRows.filter((a) => a.role !== 'trainer').length;
   const trainerTodayCount = todayRows.filter((a) => a.role === 'trainer').length;
 
+  const handleCloseSubmit = async (e) => {
+    e.preventDefault();
+    const ok = await onCloseAttendance?.(closePassword);
+    if (ok) {
+      setClosePassword('');
+      setCloseModalOpen(false);
+    }
+  };
+
+  const handleSetPwdSubmit = async (e) => {
+    e.preventDefault();
+    const ok = await onSetPrivacyPassword?.({ currentPassword: curPwd, newPassword: newPwd });
+    if (ok) {
+      setCurPwd('');
+      setNewPwd('');
+      setSetPwdOpen(false);
+    }
+  };
+
   return (
     <>
+      <div className="att-privacy-bar">
+        <div>
+          <b>Attendance Page Unlocked</b>
+          <small>Protected by privacy lock · Re-enter password to close and hide attendance</small>
+        </div>
+        <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+          <button className="btn-outline small" onClick={() => setSetPwdOpen(true)} type="button">
+            Privacy Password
+          </button>
+          <button
+            className="btn-primary small"
+            onClick={() => {
+              setClosePassword('');
+              setCloseModalOpen(true);
+            }}
+            type="button"
+          >
+            <Lock size={14} /> Close &amp; Lock Attendance
+          </button>
+        </div>
+      </div>
+
       <div className="stat-grid">
         <StatCard
           item={{
@@ -987,6 +1086,63 @@ export function AttendancePage({
           busy={busy}
         />
       </div>
+
+      {closeModalOpen && (
+        <Modal title="Close & Lock Attendance Page" close={() => setCloseModalOpen(false)}>
+          <form className="form-grid" onSubmit={handleCloseSubmit}>
+            <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
+              Enter your password to lock and close the Attendance page for privacy.
+            </p>
+            <Field
+              label="Password"
+              type="password"
+              value={closePassword}
+              onChange={setClosePassword}
+              placeholder="Enter password to close"
+              required
+            />
+            {privacyError && <p className="error-text field wide">{privacyError}</p>}
+            <div className="form-actions">
+              <button className="btn-outline" onClick={() => setCloseModalOpen(false)} type="button">Cancel</button>
+              <button className="btn-primary" disabled={privacyBusy} type="submit">
+                <Lock size={14} /> {privacyBusy ? 'Locking…' : 'Lock & Close'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {setPwdOpen && (
+        <Modal title="Attendance Privacy Password" close={() => setSetPwdOpen(false)}>
+          <form className="form-grid" onSubmit={handleSetPwdSubmit}>
+            <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
+              Set a separate password for Attendance privacy, or leave the new password empty to use your login password.
+            </p>
+            <Field
+              label="Current password"
+              type="password"
+              value={curPwd}
+              onChange={setCurPwd}
+              placeholder="Current password"
+              required
+            />
+            <Field
+              label="New attendance password (optional)"
+              type="password"
+              value={newPwd}
+              onChange={setNewPwd}
+              placeholder="Min 4 chars (or blank to reset)"
+            />
+            {privacyError && <p className="error-text field wide">{privacyError}</p>}
+            <div className="form-actions">
+              <button className="btn-outline" onClick={() => setSetPwdOpen(false)} type="button">Cancel</button>
+              <button className="btn-primary" disabled={privacyBusy} type="submit">
+                {privacyBusy ? 'Saving…' : 'Save Password'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }

@@ -79,6 +79,7 @@ export async function syncExternalMealSchedule(diets = []) {
       mealName: String(d.mealName || 'Scheduled Meal'),
       foodItems: String(d.foodItems || ''),
       scheduledTime: String(d.scheduledTime || ''),
+      dayOfWeek: String(d.dayOfWeek || 'Everyday'),
       calories: d.calories !== undefined && d.calories !== null ? String(d.calories) : '',
       notes: String(d.notes || ''),
       confirmedToday: Boolean(d.confirmedToday),
