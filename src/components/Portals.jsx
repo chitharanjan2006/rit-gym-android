@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowUpRight, Bell, CalendarCheck, Check,
-  Clock3, Dumbbell, Edit3, Mail, MessageCircle, Phone, Plus, ShieldCheck, Sparkles, Trash2, Trophy, Users, Utensils,
+  Clock3, Dumbbell, Edit3, Mail, MessageCircle, Phone, Plus, ShieldCheck, Trash2, Trophy, Users, Utensils,
 } from 'lucide-react';
 import {
   buildFollowUpDraft, buildWhatsAppUrl, dateDiff, DAYS, fmtDate, fmtTime, getStatusMeta,
@@ -261,9 +261,6 @@ export function ClientDashboard({ user, workouts = [], notifications = [], diets
         </button>
         <button className="btn-outline" onClick={() => setPage('Trainer')} type="button">
           <Users size={16} /> My Trainer
-        </button>
-        <button className="btn-outline" onClick={() => setPage('AI Coach')} type="button">
-          <Sparkles size={16} /> AI Coach
         </button>
         <button className="btn-outline" onClick={() => setPage('Gym Hub')} type="button">
           <Trophy size={16} /> Gym Hub

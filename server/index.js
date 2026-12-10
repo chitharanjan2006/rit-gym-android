@@ -44,7 +44,6 @@ import {
   setIncomingWhatsAppHandler,
   startWhatsAppSession,
 } from './whatsappSession.js';
-import { generateGeminiSuggestions } from './ai.js';
 import premiumRouter from './routes/premium.js';
 import misReportsRouter from './routes/misReports.js';
 import superAdminRouter from './routes/superAdmin.js';
@@ -250,13 +249,7 @@ app.get('/api/ota/file', (req, res) => {
 });
 app.get('/api/system/public-config', async (_, res) => {
   const cfg = await getSystemConfig();
-  res.json({
-    maintenanceMode: Boolean(cfg.maintenanceMode),
-    maintenanceMessage: cfg.maintenanceMessage || '',
-    bannerActive: Boolean(cfg.bannerActive),
-    bannerText: cfg.bannerText || '',
-    features: cfg.features || {},
-  });
+  res.json(toPublicConfig(cfg));
 });
 
 // Mobile-compatible file download relay (serves real HTTP attachment for phone browsers)
@@ -494,12 +487,18 @@ async function buildOwnerSummaryData(userId) {
 }
 
 function toPublicConfig(cfg) {
+  const f = cfg?.features || {};
   return {
     maintenanceMode: Boolean(cfg?.maintenanceMode),
     maintenanceMessage: cfg?.maintenanceMessage || '',
     bannerActive: Boolean(cfg?.bannerActive),
     bannerText: cfg?.bannerText || '',
-    features: cfg?.features || {},
+    features: {
+      allowAttendanceCheckIn: f.allowAttendanceCheckIn !== false,
+      allowGymHub: f.allowGymHub !== false,
+      allowAutoWhatsapp: f.allowAutoWhatsapp !== false,
+      allowDietReminders: f.allowDietReminders !== false,
+    },
   };
 }
 
@@ -1771,53 +1770,6 @@ app.post('/api/whatsapp/send', auth, allow('owner', 'trainer'), async (req, res)
   });
 });
 
-app.post('/api/ai/suggest', auth, allow('client', 'trainer', 'owner'), async (req, res) => {
-  try {
-    const sysCfg = await getSystemConfig();
-    if (sysCfg.features?.allowAiCoach === false && req.user.role !== 'superadmin') {
-      return res.status(403).json({ message: 'AI Coach is temporarily paused by Super Admin.' });
-    }
-    const { clientId, type = 'both', goal = '' } = req.body || {};
-    const targetClientId = req.user.role === 'client' ? req.user.id : clientId;
-    if (!targetClientId) return res.status(400).json({ message: 'Please select a client' });
-    if (!['workout', 'diet', 'both'].includes(type)) {
-      return res.status(400).json({ message: 'Suggestion type must be workout, diet, or both' });
-    }
-    const clientFilter = req.user.role === 'trainer'
-      ? { _id: targetClientId, role: 'client', trainerId: req.user.id }
-      : { _id: targetClientId, role: 'client' };
-    const client = await User.findOne(clientFilter).select('name age weight goalWeight plan');
-    if (!client) return res.status(404).json({ message: 'Client not found' });
-
-    const [existingWorkouts, existingDiets] = await Promise.all([
-      Workout.find({ clientId: client._id }).select('title day').limit(10),
-      DietPlan.find({ clientId: client._id }).select('mealName scheduledTime').limit(10),
-    ]);
-
-    const result = await generateGeminiSuggestions({
-      client,
-      existingWorkouts,
-      existingDiets,
-      type,
-      goal: String(goal || '').trim(),
-    });
-    res.json({
-      ...result,
-      aiConfigured: true,
-      client: { _id: client._id, name: client.name },
-    });
-  } catch (err) {
-    res.status(err.statusCode || 500).json({ message: err.message || 'AI suggestion failed' });
-  }
-});
-
-app.get('/api/ai/status', auth, allow('trainer', 'owner'), (_, res) => {
-  res.json({
-    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-    model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
-  });
-});
-
 // Role summaries
 app.get('/api/trainer/summary', auth, allow('trainer'), async (req, res) => {
   syncExpiryAndWhatsApp().catch(() => {});
@@ -2049,7 +2001,7 @@ const start = async () => {
       .finally(() => {
         dietReminderTickRunning = false;
       });
-  }, 5 * 1000);
+  }, 30 * 1000);
 
   setInterval(() => {
     syncExpiryAndWhatsApp(true).catch(() => {});

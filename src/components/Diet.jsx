@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlarmClock, BellRing, Check, CheckCircle2, Edit3, Plus, Search, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { AlarmClock, BellRing, Check, CheckCircle2, Edit3, Plus, Search, Trash2, Utensils } from 'lucide-react';
 import { fmtDate, fmtTime, formatTime12, getMealTimerState, initials } from '../utils';
 import { Field, Modal, PanelHeader } from './Shared';
 

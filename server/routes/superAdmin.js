@@ -143,8 +143,6 @@ router.get('/overview', async (_, res) => {
       platform: `${os.platform()} ${os.release()}`,
       whatsappMode: getWhatsAppTransportMode(),
       whatsappSession: getWhatsAppSessionState(),
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     },
     config,
     users: allUsers.map(safeUser),
@@ -164,7 +162,6 @@ router.patch('/config', async (req, res) => {
     nextUpdate.features = {
       ...(existing.features || {}),
       ...(features.allowAttendanceCheckIn !== undefined ? { allowAttendanceCheckIn: Boolean(features.allowAttendanceCheckIn) } : {}),
-      ...(features.allowAiCoach !== undefined ? { allowAiCoach: Boolean(features.allowAiCoach) } : {}),
       ...(features.allowGymHub !== undefined ? { allowGymHub: Boolean(features.allowGymHub) } : {}),
       ...(features.allowAutoWhatsapp !== undefined ? { allowAutoWhatsapp: Boolean(features.allowAutoWhatsapp) } : {}),
       ...(features.allowDietReminders !== undefined ? { allowDietReminders: Boolean(features.allowDietReminders) } : {}),

@@ -71,7 +71,7 @@ export async function apiRequest(path, token, options = {}) {
       ? [primary, LAN_FALLBACK_API]
       : [primary];
 
-  const requestedTimeout = options.timeoutMs || (path.includes('/ai/') ? 30000 : 25000);
+  const requestedTimeout = options.timeoutMs || 25000;
   let res = null;
   let lastBase = primary;
 

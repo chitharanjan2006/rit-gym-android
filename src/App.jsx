@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
   CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2,
-  LogOut, Menu, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
+  LogOut, Menu, MessageCircle, Plus, Search, Settings, ShieldCheck, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
 import { dateDiff, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
@@ -17,7 +17,6 @@ import {
 } from './components/Portals';
 import { DietAlertModal, DietFormModal, DietPage, playDietAlertSound } from './components/Diet';
 
-const AiCoachPage = lazy(() => import('./components/AiCoach').then((m) => ({ default: m.AiCoachPage })));
 const PremiumHubPage = lazy(() => import('./components/PremiumHub').then((m) => ({ default: m.PremiumHubPage })));
 const MisReportsPage = lazy(() => import('./components/MisReports').then((m) => ({ default: m.MisReportsPage })));
 const AutoMessagesPage = lazy(() => import('./components/AutoMessages').then((m) => ({ default: m.AutoMessagesPage })));
@@ -34,7 +33,7 @@ export default function App() {
     maintenanceMessage: '',
     bannerActive: false,
     bannerText: '',
-    features: { allowGymHub: true, allowAiCoach: true, allowAttendanceCheckIn: true },
+    features: { allowGymHub: true, allowAttendanceCheckIn: true },
   });
   const [vaultEmail, setVaultEmail] = useState('');
   const [vaultPassword, setVaultPassword] = useState('');
@@ -67,6 +66,7 @@ export default function App() {
   const [dueAlertMeal, setDueAlertMeal] = useState(null);
   const alertedMealsRef = useRef(new Set());
   const lastOtaCheckAtRef = useRef(0);
+  const toastTimerRef = useRef(null);
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
@@ -79,7 +79,11 @@ export default function App() {
 
   const notify = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 2800);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast('');
+      toastTimerRef.current = null;
+    }, 2800);
   };
 
   const clearSession = () => {
@@ -186,10 +190,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    fetchWithTimeout(`${getApiBaseUrl()}/system/public-config`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500)
-      .then((r) => r.json())
-      .then((cfg) => { if (cfg) setPublicConfig(cfg); })
-      .catch(() => {});
+    // Signed-in bootstrap/summary calls already include publicConfig; only pre-fetch when logged out
+    if (!token) {
+      fetchWithTimeout(`${getApiBaseUrl()}/system/public-config`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500)
+        .then((r) => r.json())
+        .then((cfg) => { if (cfg) setPublicConfig(cfg); })
+        .catch(() => {});
+    }
     if (window.location.search.includes('superadmin=1') || window.location.hash === '#superadmin') {
       setVaultError('');
       setModal('superVault');
@@ -469,9 +476,6 @@ export default function App() {
       ['Trainer', UserRoundCog],
       ['Workouts', Dumbbell],
     ];
-    if (publicConfig?.features?.allowAiCoach !== false) {
-      clientItems.push(['AI Coach', Sparkles]);
-    }
     if (publicConfig?.features?.allowGymHub !== false) {
       clientItems.push(['Gym Hub', Trophy]);
     }
@@ -510,7 +514,7 @@ export default function App() {
     return [
       ['Dashboard', 'Home', LayoutDashboard],
       ['Diet', 'Diet', Utensils],
-      ['AI Coach', 'AI', Sparkles],
+      ['Gym Hub', 'Hub', Trophy],
       ['Workouts', 'Workouts', Dumbbell],
       ['Notifications', 'Alerts', Bell],
     ];
@@ -1579,16 +1583,6 @@ export default function App() {
           {user.role === 'client' && page === 'Membership' && <ClientMembership user={user} gymWhatsapp={gymWhatsapp} />}
           {user.role === 'client' && page === 'Trainer' && <MyTrainer user={user} />}
           {user.role === 'client' && page === 'Workouts' && <WorkoutPage workouts={workouts} />}
-
-          {user.role === 'client' && page === 'AI Coach' && (
-            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading AI Coach…</div>}>
-              <AiCoachPage
-                token={token}
-                user={user}
-                onNotify={notify}
-              />
-            </Suspense>
-          )}
 
           {user.role === 'client' && page === 'Notifications' && (
             <NotificationsPage

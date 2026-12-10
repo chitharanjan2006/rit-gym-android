@@ -366,7 +366,6 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
                 ['allowAttendanceCheckIn', features.allowAttendanceCheckIn !== false, 'Attendance Check-Ins', 'Allow Member ID & Trainer ID check-ins', false],
                 ['allowAutoWhatsapp', features.allowAutoWhatsapp !== false, 'Auto WhatsApp Engine', 'Automatic WhatsApp triggers & reminders', false],
                 ['allowDietReminders', features.allowDietReminders !== false, 'Scheduled Diet Alerts', 'Timed meal alerts & confirmations', false],
-                ['allowAiCoach', features.allowAiCoach !== false, 'Client AI Coach', 'Gemini AI workout & diet generator', false],
                 ['allowGymHub', features.allowGymHub !== false, 'Client Gym Hub', 'Muscle Map, PR Wall, Passport & Leagues', false],
               ].map(([key, enabled, label, desc, isRoot]) => (
                 <div className="sa-switch-row" key={key}>

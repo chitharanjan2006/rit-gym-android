@@ -21,7 +21,6 @@ const systemConfigSchema = new mongoose.Schema({
   bannerText: { type: String, default: '', trim: true },
   features: {
     allowAttendanceCheckIn: { type: Boolean, default: true },
-    allowAiCoach: { type: Boolean, default: true },
     allowGymHub: { type: Boolean, default: true },
     allowAutoWhatsapp: { type: Boolean, default: true },
     allowDietReminders: { type: Boolean, default: true },

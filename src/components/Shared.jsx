@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, Bell, CalendarCheck, Check, CheckCircle2,
   Dumbbell, Edit3, Eye, Flame, Lock, LogOut, MessageCircle, Send, Target, Trash2, TrendingUp, UserRound, Users, X,
@@ -21,20 +21,25 @@ export function PanelHeader({ title, subtitle, action, onAction }) {
   );
 }
 
-export function AttendanceBarChart({ title, subtitle, attendance = [], emptyText = 'No check-ins recorded in the last 7 days' }) {
-  const days = Array.from({ length: 7 }, (_, idx) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - idx));
-    const count = attendance.filter((a) => isSameDay(a.checkIn, d)).length;
+export const AttendanceBarChart = memo(function AttendanceBarChart({ title, subtitle, attendance = [], emptyText = 'No check-ins recorded in the last 7 days' }) {
+  const { days, max, totalWeek } = useMemo(() => {
+    const computed = Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (6 - idx));
+      const count = attendance.filter((a) => isSameDay(a.checkIn, d)).length;
+      return {
+        key: d.toISOString().slice(0, 10),
+        label: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 3),
+        count,
+        isToday: idx === 6,
+      };
+    });
     return {
-      key: d.toISOString().slice(0, 10),
-      label: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 3),
-      count,
-      isToday: idx === 6,
+      days: computed,
+      max: Math.max(1, ...computed.map((d) => d.count)),
+      totalWeek: computed.reduce((s, d) => s + d.count, 0),
     };
-  });
-  const max = Math.max(1, ...days.map((d) => d.count));
-  const totalWeek = days.reduce((s, d) => s + d.count, 0);
+  }, [attendance]);
 
   return (
     <div className="panel">
@@ -59,9 +64,9 @@ export function AttendanceBarChart({ title, subtitle, attendance = [], emptyText
       )}
     </div>
   );
-}
+});
 
-export function DonutSummaryChart({ title, subtitle, centerValue, centerLabel, segments = [] }) {
+export const DonutSummaryChart = memo(function DonutSummaryChart({ title, subtitle, centerValue, centerLabel, segments = [] }) {
   const total = segments.reduce((sum, s) => sum + Math.max(0, Number(s.value || 0)), 0);
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
@@ -112,9 +117,9 @@ export function DonutSummaryChart({ title, subtitle, centerValue, centerLabel, s
       </div>
     </div>
   );
-}
+});
 
-export function StatCard({ item, index = 0 }) {
+export const StatCard = memo(function StatCard({ item, index = 0 }) {
   const Icon = item.icon;
   return (
     <div className="stat-card">
@@ -132,12 +137,12 @@ export function StatCard({ item, index = 0 }) {
       <div className="stat-accent" style={{ width: `${Math.min(100, 60 + index * 9)}%` }} />
     </div>
   );
-}
+});
 
-export function StatusPill({ expiryDate }) {
+export const StatusPill = memo(function StatusPill({ expiryDate }) {
   const { label, tone } = getStatusMeta(expiryDate);
   return <span className={`status-pill ${tone}`}>{label}</span>;
-}
+});
 
 export function Field({ label, value, onChange, type = 'text', placeholder = '', required = false, minLength, min, max }) {
   return (
@@ -202,7 +207,7 @@ function TableSortTh({ label, sortKey, sortBy, sortDir, onSort }) {
   );
 }
 
-export function ClientTable({ clients, trainers = [], onView, onEdit, onDelete, onWhatsApp }) {
+export const ClientTable = memo(function ClientTable({ clients, trainers = [], onView, onEdit, onDelete, onWhatsApp }) {
   const [sortBy, setSortBy] = useState('name');
   const [sortDir, setSortDir] = useState('asc');
 
@@ -215,7 +220,7 @@ export function ClientTable({ clients, trainers = [], onView, onEdit, onDelete, 
     }
   };
 
-  const sortedClients = [...clients].sort((a, b) => {
+  const sortedClients = useMemo(() => [...clients].sort((a, b) => {
     const dir = sortDir === 'asc' ? 1 : -1;
     if (sortBy === 'expiryDate') {
       const ta = a.expiryDate ? new Date(a.expiryDate).getTime() : 0;
@@ -234,7 +239,7 @@ export function ClientTable({ clients, trainers = [], onView, onEdit, onDelete, 
       return c.name || '';
     };
     return String(getVal(a)).localeCompare(String(getVal(b)), undefined, { numeric: true, sensitivity: 'base' }) * dir;
-  });
+  }), [clients, trainers, sortBy, sortDir]);
 
   return (
     <div className="table-wrap">
@@ -301,9 +306,9 @@ export function ClientTable({ clients, trainers = [], onView, onEdit, onDelete, 
       {!clients.length && <div className="empty-state">No members found.</div>}
     </div>
   );
-}
+});
 
-export function NotificationsPage({
+export const NotificationsPage = memo(function NotificationsPage({
   user,
   notices = [],
   notifications = [],
@@ -515,7 +520,7 @@ export function NotificationsPage({
       </div>
     </>
   );
-}
+});
 
 export function CheckInBox({
   user,
@@ -923,7 +928,7 @@ const splitWorkoutSteps = (details = '') =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-export function WorkoutPage({ workouts = [], canManage = false, onEditProgress, onDelete }) {
+export const WorkoutPage = memo(function WorkoutPage({ workouts = [], canManage = false, onEditProgress, onDelete }) {
   const [selectedClient, setSelectedClient] = useState('All');
   const [sortBy, setSortBy] = useState('client');
   const [sortDir, setSortDir] = useState('asc');
@@ -937,12 +942,14 @@ export function WorkoutPage({ workouts = [], canManage = false, onEditProgress, 
     }
   };
 
-  if (canManage) {
-    const clientNames = [...new Set(workouts.map((w) => w.clientId?.name || 'Client'))].sort((a, b) =>
-      a.localeCompare(b)
-    );
+  const clientNames = useMemo(
+    () => [...new Set(workouts.map((w) => w.clientId?.name || 'Client'))].sort((a, b) => a.localeCompare(b)),
+    [workouts]
+  );
+
+  const visibleWorkouts = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
-    const visibleWorkouts = [...workouts]
+    return [...workouts]
       .filter((w) => selectedClient === 'All' || (w.clientId?.name || 'Client') === selectedClient)
       .sort((a, b) => {
         const getVal = (w) => {
@@ -954,6 +961,9 @@ export function WorkoutPage({ workouts = [], canManage = false, onEditProgress, 
         };
         return String(getVal(a)).localeCompare(String(getVal(b)), undefined, { numeric: true, sensitivity: 'base' }) * dir;
       });
+  }, [workouts, selectedClient, sortBy, sortDir]);
+
+  if (canManage) {
 
     return (
       <div className="panel">
@@ -1086,9 +1096,9 @@ export function WorkoutPage({ workouts = [], canManage = false, onEditProgress, 
       {!workouts.length && <div className="empty-state">No workout plans available yet.</div>}
     </div>
   );
-}
+});
 
-export function ReportsPage({ clients, trainers, plans, attendance }) {
+export const ReportsPage = memo(function ReportsPage({ clients, trainers, plans, attendance }) {
   const activeCount = clients.filter((c) => {
     const { days } = getStatusMeta(c.expiryDate);
     return days === null || days >= 0;
@@ -1137,9 +1147,9 @@ export function ReportsPage({ clients, trainers, plans, attendance }) {
       </div>
     </>
   );
-}
+});
 
-export function ProgressPage({ user, clients = [], workouts = [], attendance = [], onEditUser, onEditWorkout }) {
+export const ProgressPage = memo(function ProgressPage({ user, clients = [], workouts = [], attendance = [], onEditUser, onEditWorkout }) {
   if (user?.role === 'trainer') {
     return (
       <>
@@ -1216,9 +1226,9 @@ export function ProgressPage({ user, clients = [], workouts = [], attendance = [
       </div>
     </>
   );
-}
+});
 
-export function ProfilePage({ user, buildId, onCheckUpdate, onEdit }) {
+export const ProfilePage = memo(function ProfilePage({ user, buildId, onCheckUpdate, onEdit }) {
   return (
     <div className="panel profile-panel">
       <div className="profile-cover" />
@@ -1269,9 +1279,9 @@ export function ProfilePage({ user, buildId, onCheckUpdate, onEdit }) {
       </div>
     </div>
   );
-}
+});
 
-export function SettingsPage({ user, onEditProfile, onRequestLogout }) {
+export const SettingsPage = memo(function SettingsPage({ user, onEditProfile, onRequestLogout }) {
   return (
     <div className="panel settings-panel">
       <PanelHeader title="Account & workspace" subtitle="Manage your profile details and account session" />
@@ -1295,4 +1305,4 @@ export function SettingsPage({ user, onEditProfile, onRequestLogout }) {
       </div>
     </div>
   );
-}
+});
