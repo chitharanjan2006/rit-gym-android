@@ -2,13 +2,13 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
   CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2,
-  LogOut, Menu, MessageCircle, Plus, Search, Settings, ShieldCheck, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
+  LogOut, Menu, MessageCircle, Palette, Plus, Search, Settings, ShieldCheck, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
 import { dateDiff, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
 import {
   AttendancePage, ClientTable, ConfirmModal, Modal, NotificationsPage, ProfilePage,
-  StatusPill, WorkoutPage,
+  StatusPill, ThemeSelector, WorkoutPage,
 } from './components/Shared';
 import {
   ClientDashboard, ClientFormModal, ClientMembership, MembershipPage,
@@ -22,9 +22,12 @@ import {
   getNativeDietPlugin,
   initExternalMealNotifications,
   pushExternalMealAlert,
+  pushExternalNotification,
   requestExternalNotificationPermission,
   syncExternalMealSchedule,
+  syncNativeBackgroundNotificationService,
 } from './utils/mealNotifications';
+import { applyAppTheme, getSavedTheme } from './utils/themes';
 
 const PremiumHubPage = lazy(() => import('./components/PremiumHub').then((m) => ({ default: m.PremiumHubPage })));
 const MisReportsPage = lazy(() => import('./components/MisReports').then((m) => ({ default: m.MisReportsPage })));
@@ -74,10 +77,19 @@ export default function App() {
 
   const [dueAlertMeal, setDueAlertMeal] = useState(null);
   const [updatePrompt, setUpdatePrompt] = useState(null);
+  const [theme, setTheme] = useState(() => getSavedTheme());
   const alertedMealsRef = useRef(new Set());
+  const seenNotifIdsRef = useRef(new Set());
+  const notifSeededRef = useRef(false);
   const lastOtaCheckAtRef = useRef(0);
   const dismissedUpdateKeyRef = useRef('');
   const toastTimerRef = useRef(null);
+
+  const handleSelectTheme = (nextId) => {
+    const applied = applyAppTheme(nextId);
+    setTheme(applied);
+    notify('Theme updated');
+  };
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
@@ -117,6 +129,8 @@ export default function App() {
     setWaTarget(null);
     setDueAlertMeal(null);
     alertedMealsRef.current.clear();
+    seenNotifIdsRef.current.clear();
+    notifSeededRef.current = false;
     clearExternalMealSchedule();
     setPage('Dashboard');
     setProfileMenu(false);
@@ -133,6 +147,52 @@ export default function App() {
       danger: false,
       onConfirm: clearSession,
     });
+  };
+
+  const syncNotificationFeed = (items = [], nextUnread = 0, activeToken = token) => {
+    setNotifications(items);
+    setUnreadCount(nextUnread);
+
+    const ids = items.map((n) => String(n._id)).filter(Boolean);
+    if (activeToken) {
+      syncNativeBackgroundNotificationService({
+        apiBaseUrl: getApiBaseUrl(),
+        token: activeToken,
+        knownIds: ids.slice(0, 150),
+      }).catch(() => {});
+    }
+
+    if (!notifSeededRef.current) {
+      ids.forEach((id) => seenNotifIdsRef.current.add(id));
+      notifSeededRef.current = true;
+      return;
+    }
+
+    const newlyArrived = items.filter((n) => n?._id && !n.read && !seenNotifIdsRef.current.has(String(n._id)));
+    ids.forEach((id) => seenNotifIdsRef.current.add(id));
+
+    for (const n of newlyArrived.slice(0, 3)) {
+      const t = String(n.type || '');
+      const category = t === 'diet_reminder'
+        ? 'Meal Timer'
+        : t === 'diet_confirmed'
+          ? 'Meal Confirmed'
+          : t === 'owner_message'
+            ? 'Owner Notice'
+            : t.startsWith('expiry') || t === 'expired'
+              ? 'Membership'
+              : 'Alert';
+      const targetPage = t.startsWith('diet') ? 'Diet' : 'Notifications';
+      pushExternalNotification({
+        id: `srv:${n._id}`,
+        title: n.title || 'New Alert',
+        body: n.message || '',
+        category,
+        targetPage,
+        badgeCount: nextUnread || 1,
+        serverNotifId: String(n._id),
+      }).catch(() => {});
+    }
   };
 
   const loadData = async (activeToken = token) => {
@@ -160,8 +220,7 @@ export default function App() {
         setWorkouts([]);
         setDiets([]);
         setDietLogs([]);
-        setNotifications(b.notifications || []);
-        setUnreadCount(b.unreadCount || 0);
+        syncNotificationFeed(b.notifications || [], b.unreadCount || 0, activeToken);
         setWhatsappData(b.whatsappData || { queue: [], followups: [], automated: false });
       } else if (role === 'trainer') {
         const tRes = await apiRequest('/trainer/summary', activeToken);
@@ -175,8 +234,7 @@ export default function App() {
         setAttendance([...(tRes.myAttendance || []), ...(tRes.clientAttendance || [])].sort(
           (a, b) => new Date(b.checkIn) - new Date(a.checkIn)
         ));
-        setNotifications(tRes.notifications || []);
-        setUnreadCount(tRes.unreadCount || 0);
+        syncNotificationFeed(tRes.notifications || [], tRes.unreadCount || 0, activeToken);
       } else {
         const cRes = await apiRequest('/client/summary', activeToken);
         if (cRes.publicConfig) setPublicConfig(cRes.publicConfig);
@@ -187,8 +245,7 @@ export default function App() {
         setWorkouts(cRes.workouts || []);
         setDiets(cRes.diets || []);
         setDietLogs(cRes.dietLogs || []);
-        setNotifications(cRes.notifications || []);
-        setUnreadCount(cRes.unreadCount || 0);
+        syncNotificationFeed(cRes.notifications || [], cRes.unreadCount || 0, activeToken);
       }
     } catch (err) {
       if (/sign in|expired/i.test(err.message)) {
@@ -430,17 +487,39 @@ export default function App() {
     return () => clearInterval(id);
   }, [token, user?.role, whatsappData?.session?.status]);
 
+  // Live notification permission + 25s Instagram-style external notification polling for ALL roles
+  useEffect(() => {
+    if (!token || !user?.role) return undefined;
+    if (getNativeDietPlugin()) {
+      getExternalNotificationPermission().then((perm) => {
+        if (perm === 'default') requestExternalNotificationPermission().catch(() => {});
+      });
+    }
+
+    const pollServerNotifications = async () => {
+      try {
+        const res = await apiRequest('/notifications', token);
+        syncNotificationFeed(res.notifications || [], res.unreadCount || 0, token);
+      } catch {
+        // Ignore transient background network errors
+      }
+    };
+
+    const id = setInterval(pollServerNotifications, 25_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') pollServerNotifications();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [token, user?.role]);
+
   // Smart timeout-based meal alert check + external Android/Web OS notifications
   useEffect(() => {
     if (!token || user?.role !== 'client') return undefined;
 
-    if (getNativeDietPlugin()) {
-      getExternalNotificationPermission().then((perm) => {
-        if (perm === 'default') {
-          requestExternalNotificationPermission().catch(() => {});
-        }
-      });
-    }
     syncExternalMealSchedule(diets).catch(() => {});
 
     if (!diets.length) return undefined;
@@ -975,8 +1054,7 @@ export default function App() {
     setBusy(true);
     try {
       const res = await apiRequest('/notifications/sync', token, { method: 'POST' });
-      setNotifications(res.notifications || []);
-      setUnreadCount(res.unreadCount || 0);
+      syncNotificationFeed(res.notifications || [], res.unreadCount || 0, token);
       if (user?.role === 'owner') {
         const waRes = await apiRequest('/whatsapp/followups', token);
         setWhatsappData(waRes || { queue: [], followups: [], automated: false });
@@ -1137,6 +1215,18 @@ export default function App() {
     </Modal>
   ) : null;
 
+  const themeModalEl = modal === 'themePicker' ? (
+    <Modal title="Choose Color Theme" close={() => setModal('')}>
+      <p className="confirm-copy" style={{ marginBottom: 14 }}>
+        Pick your preferred theme across mobile &amp; desktop portals.
+      </p>
+      <ThemeSelector theme={theme} onSelectTheme={handleSelectTheme} />
+      <div className="form-actions" style={{ marginTop: 14 }}>
+        <button className="btn-primary" onClick={() => setModal('')} type="button">Done</button>
+      </div>
+    </Modal>
+  ) : null;
+
   if (!token || !user) {
     return (
       <>
@@ -1214,6 +1304,13 @@ export default function App() {
                 type="button"
               >
                 <Settings size={13} /> Server URL ({getApiBaseUrl().replace(/^https?:\/\//, '').replace(/\/api$/, '')})
+              </button>
+              <button
+                className="text-action"
+                onClick={() => setModal('themePicker')}
+                type="button"
+              >
+                <Palette size={13} /> Theme
               </button>
               <button
                 className="text-action sa-vault-trigger"
@@ -1352,6 +1449,7 @@ export default function App() {
           </Modal>
         )}
         {updateModalEl}
+        {themeModalEl}
         {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
       </>
     );
@@ -1424,6 +1522,14 @@ export default function App() {
                 <Plus size={15} /> Add client
               </button>
             )}
+            <button
+              className="icon-btn"
+              onClick={() => setModal('themePicker')}
+              title="Color Theme"
+              type="button"
+            >
+              <Palette size={18} />
+            </button>
             <button
               className="icon-btn"
               onClick={() => setPage('Notifications')}
@@ -1667,7 +1773,7 @@ export default function App() {
           )}
 
           {isAdmin && page === 'My Profile' && (
-            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} theme={theme} onSelectTheme={handleSelectTheme} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
           )}
 
           {user.role === 'trainer' && page === 'Dashboard' && (
@@ -1748,7 +1854,7 @@ export default function App() {
           )}
 
           {user.role === 'trainer' && page === 'My Profile' && (
-            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} theme={theme} onSelectTheme={handleSelectTheme} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
           )}
 
           {user.role === 'client' && page === 'Dashboard' && (
@@ -1791,7 +1897,7 @@ export default function App() {
           )}
 
           {user.role === 'client' && page === 'My Profile' && (
-            <ProfilePage user={user} buildId={getCurrentAppBuildId()} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
+            <ProfilePage user={user} buildId={getCurrentAppBuildId()} theme={theme} onSelectTheme={handleSelectTheme} onCheckUpdate={() => checkLiveUpdate(true)} onEdit={() => { setSelected(user); setModal('editProfile'); }} />
           )}
 
           {user.role === 'client' && page === 'Gym Hub' && (
@@ -1991,6 +2097,7 @@ export default function App() {
       )}
 
       {updateModalEl}
+      {themeModalEl}
       {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
     </div>
   );

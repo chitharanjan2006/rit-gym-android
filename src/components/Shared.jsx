@@ -1,9 +1,38 @@
 import React, { memo, useMemo, useState } from 'react';
 import {
-  Activity, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, Bell, CalendarCheck, Check, CheckCircle2,
+  Activity, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, Bell, BellRing, CalendarCheck, Check, CheckCircle2,
   Dumbbell, Edit3, Eye, Flame, Lock, LogOut, MessageCircle, Send, Target, Trash2, TrendingUp, UserRound, Users, X,
 } from 'lucide-react';
 import { buildWhatsAppUrl, fmtDate, fmtTime, getStatusMeta, getTrainerName, initials, isSameDay, openWhatsAppUrl } from '../utils';
+import { APP_THEMES } from '../utils/themes';
+import {
+  getExternalNotificationPermission,
+  requestExternalNotificationPermission,
+  sendTestExternalNotification,
+} from '../utils/mealNotifications';
+
+export const ThemeSelector = memo(function ThemeSelector({ theme, onSelectTheme }) {
+  return (
+    <div className="theme-switcher-grid">
+      {APP_THEMES.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={`theme-card ${theme === item.id ? 'active' : ''}`}
+          onClick={() => onSelectTheme(item.id)}
+        >
+          <div className="theme-swatch-dots">
+            {item.swatches.map((hex, i) => (
+              <span key={`${item.id}-${i}`} style={{ background: hex }} />
+            ))}
+          </div>
+          <b>{item.name}</b>
+          <small>{item.tag}</small>
+        </button>
+      ))}
+    </div>
+  );
+});
 
 export function PanelHeader({ title, subtitle, action, onAction }) {
   return (
@@ -327,6 +356,29 @@ export const NotificationsPage = memo(function NotificationsPage({
   const [message, setMessage] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [showMembershipDetails, setShowMembershipDetails] = useState(false);
+  const [extPerm, setExtPerm] = useState('default');
+  const [testNote, setTestNote] = useState('');
+
+  React.useEffect(() => {
+    getExternalNotificationPermission().then(setExtPerm).catch(() => {});
+  }, []);
+
+  const handleEnableExternal = async () => {
+    const perm = await requestExternalNotificationPermission();
+    setExtPerm(perm);
+    if (perm === 'granted') {
+      const r = await sendTestExternalNotification();
+      setTestNote(r.reason || 'External alerts enabled!');
+    } else {
+      setTestNote('Please allow notifications in phone/browser settings.');
+    }
+  };
+
+  const handleTestAlert = async () => {
+    const r = await sendTestExternalNotification();
+    getExternalNotificationPermission().then(setExtPerm).catch(() => {});
+    setTestNote(r.reason || '');
+  };
 
   const submitMessage = async (e) => {
     e.preventDefault();
@@ -346,6 +398,29 @@ export const NotificationsPage = memo(function NotificationsPage({
 
   return (
     <>
+      <div className="notif-banner-bar">
+        <div>
+          <b>
+            <BellRing size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
+            Outside-App Alerts · {extPerm === 'granted' ? 'Active' : 'Setup Needed'}
+          </b>
+          <small>
+            Receive floating heads-up alerts outside the app (status bar, lockscreen &amp; badge) like Instagram.
+            {testNote ? ` (${testNote})` : ''}
+          </small>
+        </div>
+        <div className="notif-banner-actions">
+          {extPerm !== 'granted' && (
+            <button className="btn-primary small" onClick={handleEnableExternal} type="button">
+              <Bell size={14} /> Enable Alerts
+            </button>
+          )}
+          <button className="btn-outline small" onClick={handleTestAlert} type="button">
+            <BellRing size={14} /> Test Alert
+          </button>
+        </div>
+      </div>
+
       {user?.role === 'owner' && (
         <div className="panel">
           <PanelHeader title="Notify trainers" subtitle="Send an announcement or alert directly to your coaching team" />
@@ -1228,7 +1303,7 @@ export const ProgressPage = memo(function ProgressPage({ user, clients = [], wor
   );
 });
 
-export const ProfilePage = memo(function ProfilePage({ user, buildId, onCheckUpdate, onEdit }) {
+export const ProfilePage = memo(function ProfilePage({ user, buildId, theme, onSelectTheme, onCheckUpdate, onEdit }) {
   return (
     <div className="panel profile-panel">
       <div className="profile-cover" />
@@ -1277,6 +1352,15 @@ export const ProfilePage = memo(function ProfilePage({ user, buildId, onCheckUpd
           </div>
         ))}
       </div>
+      {onSelectTheme && (
+        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+          <PanelHeader
+            title="App Color Theme"
+            subtitle="Switch between 6 color themes including Daylight Light"
+          />
+          <ThemeSelector theme={theme} onSelectTheme={onSelectTheme} />
+        </div>
+      )}
     </div>
   );
 });

@@ -1,5 +1,5 @@
 {
-  "nativeVersionCode": 4,
-  "nativeVersionName": "1.0.3",
-  "releaseNotes": "In-app update prompt (OTA + APK installer), external meal notifications, and client-grouped diet schedule."
+  "nativeVersionCode": 5,
+  "nativeVersionName": "1.0.4",
+  "releaseNotes": "Instagram-style floating external notifications + background sync + 6 custom color themes including Daylight Light."
 }
