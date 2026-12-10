@@ -438,8 +438,84 @@ a { color: inherit; }
 .diet-banner h3 { font: 700 18px var(--font-display); margin: 0 0 6px; color: var(--white); }
 .diet-foods { margin: 0 0 6px; color: var(--soft-white); font-size: 13px; line-height: 1.5; }
 .diet-notes { display: block; color: var(--muted); font-size: 11px; margin-bottom: 10px; }
-.diet-banner-actions { margin-top: 10px; }
+.diet-banner-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .diet-banner-actions button { width: 100%; }
+.diet-ext-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: #86efac;
+  font-weight: 600;
+}
+
+.diet-client-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.diet-client-group {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+  transition: border-color 0.18s ease;
+}
+.diet-client-group.open {
+  border-color: var(--line-red);
+}
+.diet-client-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  flex-wrap: wrap;
+}
+.diet-client-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+}
+.diet-client-title {
+  flex: 1;
+  min-width: 0;
+}
+.diet-client-title b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--white);
+}
+.diet-client-title small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.diet-chevron {
+  color: var(--soft-white);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.diet-client-body {
+  padding: 0 12px 6px;
+  border-top: 1px solid var(--line);
+}
 
 .diet-row {
   display: flex;
@@ -479,19 +555,6 @@ a { color: inherit; }
   animation: duePulse 1.8s ease-in-out infinite;
 }
 .diet-alert-modal h3 { font: 700 20px var(--font-display); margin: 0 0 8px; color: var(--white); }
-.ai-client-meta {
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  color: var(--soft-white);
-  font-size: 12px;
-}
-.ai-summary-panel {
-  background: linear-gradient(135deg, rgba(201, 31, 53, 0.16), rgba(36, 36, 40, 0.85));
-  border-color: var(--line-red);
-}
-.ai-summary-text { margin: 0; color: var(--soft-white); font-size: 13px; line-height: 1.55; }
 
 .loading-bar {
   display: flex;

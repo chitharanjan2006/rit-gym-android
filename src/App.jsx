@@ -16,6 +16,15 @@ import {
   TrainerFormModal, WhatsAppFollowUpModal, WorkoutFormModal, WorkoutProgressModal,
 } from './components/Portals';
 import { DietAlertModal, DietFormModal, DietPage, playDietAlertSound } from './components/Diet';
+import {
+  clearExternalMealSchedule,
+  getExternalNotificationPermission,
+  getNativeDietPlugin,
+  initExternalMealNotifications,
+  pushExternalMealAlert,
+  requestExternalNotificationPermission,
+  syncExternalMealSchedule,
+} from './utils/mealNotifications';
 
 const PremiumHubPage = lazy(() => import('./components/PremiumHub').then((m) => ({ default: m.PremiumHubPage })));
 const MisReportsPage = lazy(() => import('./components/MisReports').then((m) => ({ default: m.MisReportsPage })));
@@ -106,6 +115,7 @@ export default function App() {
     setWaTarget(null);
     setDueAlertMeal(null);
     alertedMealsRef.current.clear();
+    clearExternalMealSchedule();
     setPage('Dashboard');
     setProfileMenu(false);
     setConfirmState(null);
@@ -190,6 +200,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    initExternalMealNotifications();
     // Signed-in bootstrap/summary calls already include publicConfig; only pre-fetch when logged out
     if (!token) {
       fetchWithTimeout(`${getApiBaseUrl()}/system/public-config`, { cache: 'no-store', headers: NGROK_HEADERS }, 4500)
@@ -296,15 +307,27 @@ export default function App() {
     return () => clearInterval(id);
   }, [token, user?.role, whatsappData?.session?.status]);
 
-  // Smart timeout-based meal alert check (avoids 1-second root App re-renders)
+  // Smart timeout-based meal alert check + external Android/Web OS notifications
   useEffect(() => {
-    if (!token || user?.role !== 'client' || !diets.length) return undefined;
+    if (!token || user?.role !== 'client') return undefined;
+
+    if (getNativeDietPlugin()) {
+      getExternalNotificationPermission().then((perm) => {
+        if (perm === 'default') {
+          requestExternalNotificationPermission().catch(() => {});
+        }
+      });
+    }
+    syncExternalMealSchedule(diets).catch(() => {});
+
+    if (!diets.length) return undefined;
     let timerId;
 
     const checkMeals = () => {
       const nowMs = Date.now();
       const todayKey = new Date(nowMs).toISOString().slice(0, 10);
       let nextDelayMs = 60_000;
+      let triggeredInApp = false;
 
       for (const d of diets) {
         if (d.active === false || d.confirmedToday) continue;
@@ -312,20 +335,23 @@ export default function App() {
         const alertKey = `${d._id}:${todayKey}`;
         if (state.status === 'due' && !alertedMealsRef.current.has(alertKey)) {
           alertedMealsRef.current.add(alertKey);
-          playDietAlertSound();
-          setDueAlertMeal(d);
-          const now = new Date(nowMs);
-          const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-          apiRequest('/diets/sync-reminders', token, {
-            method: 'POST',
-            body: JSON.stringify({ currentHHmm: hhmm }),
-          })
-            .then((res) => {
-              setNotifications(res.notifications || []);
-              setUnreadCount(res.unreadCount || 0);
+          pushExternalMealAlert(d).catch(() => {});
+          if (!triggeredInApp) {
+            triggeredInApp = true;
+            playDietAlertSound();
+            setDueAlertMeal(d);
+            const now = new Date(nowMs);
+            const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            apiRequest('/diets/sync-reminders', token, {
+              method: 'POST',
+              body: JSON.stringify({ currentHHmm: hhmm }),
             })
-            .catch(() => {});
-          break;
+              .then((res) => {
+                setNotifications(res.notifications || []);
+                setUnreadCount(res.unreadCount || 0);
+              })
+              .catch(() => {});
+          }
         }
         if (state.status === 'upcoming' && state.diffSec > 0) {
           nextDelayMs = Math.min(nextDelayMs, state.diffSec * 1000 + 250);
@@ -334,8 +360,19 @@ export default function App() {
       timerId = setTimeout(checkMeals, Math.max(1000, nextDelayMs));
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        clearTimeout(timerId);
+        checkMeals();
+      }
+    };
+
     checkMeals();
-    return () => clearTimeout(timerId);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [diets, token, user?.role]);
 
   const handleLogin = async (e) => {
@@ -1482,7 +1519,7 @@ export default function App() {
               notices={allNotices}
               onAddWorkout={() => setModal('workoutForm')}
               onEditWorkout={(w) => { setSelected(w); setModal('workoutProgress'); }}
-              onAddDiet={() => { setSelected(null); setModal('dietForm'); }}
+              onAddDiet={(clientObj) => { setSelected(clientObj?._id ? { clientId: clientObj } : null); setModal('dietForm'); }}
               onWhatsAppClient={openWhatsAppFollowUp}
               setPage={setPage}
             />
@@ -1513,7 +1550,7 @@ export default function App() {
               user={user}
               diets={diets}
               dietLogs={dietLogs}
-              onAddDiet={() => { setSelected(null); setModal('dietForm'); }}
+              onAddDiet={(clientObj) => { setSelected(clientObj?._id ? { clientId: clientObj } : null); setModal('dietForm'); }}
               onEditDiet={(d) => { setSelected(d); setModal('dietForm'); }}
               onDeleteDiet={confirmDeleteDiet}
               busy={busy}

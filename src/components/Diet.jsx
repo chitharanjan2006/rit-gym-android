@@ -1,6 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { AlarmClock, BellRing, Check, CheckCircle2, Edit3, Plus, Search, Trash2, Utensils } from 'lucide-react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
+import {
+  AlarmClock, Bell, BellRing, Check, CheckCircle2, ChevronDown, ChevronRight,
+  Edit3, Plus, Search, Trash2, Utensils,
+} from 'lucide-react';
 import { fmtDate, fmtTime, formatTime12, getMealTimerState, initials } from '../utils';
+import {
+  getExternalNotificationPermission,
+  requestExternalNotificationPermission,
+  syncExternalMealSchedule,
+} from '../utils/mealNotifications';
 import { Field, Modal, PanelHeader } from './Shared';
 
 export function playDietAlertSound() {
@@ -26,8 +34,9 @@ export function playDietAlertSound() {
   }
 }
 
-export function DietTimerBanner({ diets = [], nowMs: externalNowMs, onConfirm, busy }) {
+export const DietTimerBanner = memo(function DietTimerBanner({ diets = [], nowMs: externalNowMs, onConfirm, busy }) {
   const [localNowMs, setLocalNowMs] = useState(() => Date.now());
+  const [extPermission, setExtPermission] = useState('default');
   const nowMs = externalNowMs ?? localNowMs;
   const activePlans = diets.filter((d) => d.active !== false);
   const hasPendingUpcoming = activePlans.some(
@@ -35,10 +44,22 @@ export function DietTimerBanner({ diets = [], nowMs: externalNowMs, onConfirm, b
   );
 
   useEffect(() => {
+    getExternalNotificationPermission().then(setExtPermission).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (externalNowMs !== undefined || !hasPendingUpcoming) return undefined;
     const id = setInterval(() => setLocalNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, [externalNowMs, hasPendingUpcoming]);
+
+  const handleEnableExternalAlerts = async () => {
+    const result = await requestExternalNotificationPermission();
+    setExtPermission(result);
+    if (result === 'granted') {
+      await syncExternalMealSchedule(diets).catch(() => {});
+    }
+  };
 
   if (!activePlans.length) return null;
 
@@ -52,10 +73,15 @@ export function DietTimerBanner({ diets = [], nowMs: externalNowMs, onConfirm, b
     return (
       <div className="diet-banner done">
         <div className="diet-banner-icon"><CheckCircle2 size={20} /></div>
-        <div>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <b>All diet meals confirmed today</b>
           <small>Your trainer has received your meal confirmations.</small>
         </div>
+        {(extPermission === 'default' || extPermission === 'denied') && (
+          <button className="btn-outline small" onClick={handleEnableExternalAlerts} type="button">
+            <Bell size={14} /> {extPermission === 'denied' ? 'Allow alerts in settings' : 'Enable outside-app alerts'}
+          </button>
+        )}
       </div>
     );
   }
@@ -84,10 +110,20 @@ export function DietTimerBanner({ diets = [], nowMs: externalNowMs, onConfirm, b
         >
           <Check size={16} /> {busy ? 'Sending…' : 'I Took This Meal (Notify Trainer)'}
         </button>
+        {(extPermission === 'default' || extPermission === 'denied') && (
+          <button className="btn-outline small" onClick={handleEnableExternalAlerts} type="button">
+            <Bell size={14} /> {extPermission === 'denied' ? 'Notifications blocked in settings' : 'Notify me outside app & browser'}
+          </button>
+        )}
       </div>
+      {extPermission === 'granted' && (
+        <div className="diet-ext-row">
+          <BellRing size={12} /> Outside-app meal alerts enabled
+        </div>
+      )}
     </div>
   );
-}
+});
 
 export function DietAlertModal({ meal, onConfirm, onDismiss, busy }) {
   if (!meal) return null;
@@ -203,6 +239,8 @@ export function DietPage({
   busy,
 }) {
   const [query, setQuery] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('All');
+  const [expandedClients, setExpandedClients] = useState({});
   const [showConfirmationsModal, setShowConfirmationsModal] = useState(false);
   const [localNowMs, setLocalNowMs] = useState(() => Date.now());
   const nowMs = externalNowMs ?? localNowMs;
@@ -214,9 +252,137 @@ export function DietPage({
     return () => clearInterval(id);
   }, [externalNowMs, diets]);
 
-  const filteredDiets = diets.filter((d) =>
-    `${d.mealName} ${d.foodItems} ${d.clientId?.name || ''}`.toLowerCase().includes(query.toLowerCase())
-  );
+  const staffClientOptions = useMemo(() => {
+    if (!isStaff) return [];
+    const seen = new Map();
+    for (const d of diets) {
+      const id = String(d.clientId?._id || d.clientId || 'unassigned');
+      if (!seen.has(id)) {
+        seen.set(id, {
+          id,
+          name: d.clientId?.name || 'Client',
+          memberId: d.clientId?.memberId || '',
+        });
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [diets, isStaff]);
+
+  const filteredDiets = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return diets.filter((d) => {
+      const cId = String(d.clientId?._id || d.clientId || 'unassigned');
+      if (isStaff && selectedClientId !== 'All' && cId !== selectedClientId) {
+        return false;
+      }
+      if (!q) return true;
+      return `${d.mealName} ${d.foodItems} ${d.clientId?.name || ''} ${d.clientId?.memberId || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [diets, isStaff, selectedClientId, query]);
+
+  const clientGroups = useMemo(() => {
+    if (!isStaff) return [];
+    const grouped = new Map();
+    for (const d of filteredDiets) {
+      const clientObj = typeof d.clientId === 'object' && d.clientId ? d.clientId : null;
+      const key = String(clientObj?._id || d.clientId || 'unassigned');
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          key,
+          clientObj,
+          clientName: clientObj?.name || 'Unassigned Client',
+          memberId: clientObj?.memberId || '',
+          meals: [],
+        });
+      }
+      grouped.get(key).meals.push(d);
+    }
+    return [...grouped.values()]
+      .map((group) => {
+        const meals = [...group.meals].sort((a, b) =>
+          String(a.scheduledTime || '').localeCompare(String(b.scheduledTime || ''))
+        );
+        let confirmedCount = 0;
+        let dueCount = 0;
+        for (const m of meals) {
+          if (m.confirmedToday) confirmedCount += 1;
+          else if (getMealTimerState(m.scheduledTime, m.confirmedToday, nowMs).status === 'due') dueCount += 1;
+        }
+        return { ...group, meals, confirmedCount, dueCount };
+      })
+      .sort((a, b) => a.clientName.localeCompare(b.clientName));
+  }, [filteredDiets, isStaff, nowMs]);
+
+  const forceExpandAll = Boolean(query.trim()) || selectedClientId !== 'All';
+  const isGroupExpanded = (group, idx) => {
+    if (forceExpandAll) return true;
+    if (Object.prototype.hasOwnProperty.call(expandedClients, group.key)) {
+      return expandedClients[group.key];
+    }
+    return idx === 0;
+  };
+
+  const toggleGroup = (key, currentlyExpanded) => {
+    setExpandedClients((prev) => ({ ...prev, [key]: !currentlyExpanded }));
+  };
+
+  const areAllExpanded =
+    clientGroups.length > 0 && clientGroups.every((g, idx) => isGroupExpanded(g, idx));
+
+  const setAllGroupsExpanded = (expand) => {
+    const next = {};
+    for (const g of clientGroups) next[g.key] = expand;
+    setExpandedClients(next);
+  };
+
+  const renderDietRow = (d, includeClientName = false) => {
+    const timer = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs);
+    return (
+      <div className="diet-row" key={d._id}>
+        <div className="diet-time-box">
+          <Utensils size={16} />
+          <b>{formatTime12(d.scheduledTime)}</b>
+        </div>
+        <div className="mini-name" style={{ flex: 1 }}>
+          <b>
+            {d.mealName}
+            {includeClientName && d.clientId?.name ? ` · ${d.clientId.name}` : ''}
+          </b>
+          <small>{d.foodItems}{d.calories ? ` · ${d.calories} kcal` : ''}</small>
+          {d.notes && <small>Note: {d.notes}</small>}
+        </div>
+
+        {isStaff ? (
+          <div className="row-actions">
+            <span className={`status-pill ${d.confirmedToday ? 'success' : timer.status === 'due' ? 'warning' : 'neutral'}`}>
+              {d.confirmedToday ? `Confirmed ${fmtTime(d.confirmedAt)}` : timer.status === 'due' ? 'Due' : 'Pending'}
+            </span>
+            <button className="icon-btn small" onClick={() => onEditDiet(d)} title="Edit" type="button">
+              <Edit3 size={14} />
+            </button>
+            <button className="icon-btn small danger-hover" onClick={() => onDeleteDiet(d)} title="Delete" type="button">
+              <Trash2 size={14} />
+            </button>
+          </div>
+        ) : d.confirmedToday ? (
+          <span className="status-pill success">
+            <Check size={12} /> Confirmed {fmtTime(d.confirmedAt)}
+          </span>
+        ) : (
+          <button
+            className={timer.status === 'due' ? 'btn-primary small' : 'btn-outline small'}
+            disabled={busy}
+            onClick={() => onConfirmMeal(d)}
+            type="button"
+          >
+            {timer.status === 'due' ? 'Confirm Meal' : `${timer.countdown} · Take`}
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -232,7 +398,21 @@ export function DietPage({
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <button className="btn-primary" onClick={onAddDiet} type="button">
+          {staffClientOptions.length > 0 && (
+            <select
+              value={selectedClientId}
+              onChange={(e) => setSelectedClientId(e.target.value)}
+              aria-label="Filter meals by client"
+            >
+              <option value="All">All clients ({staffClientOptions.length})</option>
+              {staffClientOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{c.memberId ? ` (#${c.memberId})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="btn-primary" onClick={() => onAddDiet?.()} type="button">
             <Plus size={16} /> Add diet meal
           </button>
           <button className="btn-outline" onClick={() => setShowConfirmationsModal(true)} type="button">
@@ -243,61 +423,77 @@ export function DietPage({
 
       <div className="panel">
         <PanelHeader
-          title={isStaff ? 'Scheduled client diet meals' : 'Daily diet schedule'}
-          subtitle={isStaff ? 'Clients receive a timer alert at the scheduled time' : 'Tap confirm after eating to notify your trainer'}
+          title={isStaff ? `Scheduled meals by client (${clientGroups.length})` : 'Daily diet schedule'}
+          subtitle={
+            isStaff
+              ? 'Tap any client to expand or collapse their daily meal schedule'
+              : 'Tap confirm after eating to notify your trainer'
+          }
+          action={isStaff && clientGroups.length > 1 && !forceExpandAll ? (areAllExpanded ? 'Collapse all' : 'Expand all') : undefined}
+          onAction={isStaff && clientGroups.length > 1 && !forceExpandAll ? () => setAllGroupsExpanded(!areAllExpanded) : undefined}
         />
 
-        {filteredDiets.map((d) => {
-          const timer = getMealTimerState(d.scheduledTime, d.confirmedToday, nowMs);
-          return (
-            <div className="diet-row" key={d._id}>
-              <div className="diet-time-box">
-                <Utensils size={16} />
-                <b>{formatTime12(d.scheduledTime)}</b>
-              </div>
-              <div className="mini-name" style={{ flex: 1 }}>
-                <b>
-                  {d.mealName}
-                  {isStaff && d.clientId?.name ? ` · ${d.clientId.name}` : ''}
-                </b>
-                <small>{d.foodItems}{d.calories ? ` · ${d.calories} kcal` : ''}</small>
-                {d.notes && <small>Note: {d.notes}</small>}
-              </div>
+        {isStaff ? (
+          <div className="diet-client-list">
+            {clientGroups.map((group, idx) => {
+              const expanded = isGroupExpanded(group, idx);
+              return (
+                <div className={`diet-client-group ${expanded ? 'open' : ''}`} key={group.key}>
+                  <div className="diet-client-head">
+                    <button
+                      type="button"
+                      className="diet-client-toggle"
+                      onClick={() => toggleGroup(group.key, expanded)}
+                      aria-expanded={expanded}
+                    >
+                      <div className="mini-avatar">{initials(group.clientName)}</div>
+                      <div className="diet-client-title">
+                        <b>
+                          {group.clientName}
+                          {group.memberId ? <span className="member-chip">{group.memberId}</span> : null}
+                        </b>
+                        <small>
+                          {group.meals.length} meal{group.meals.length === 1 ? '' : 's'} · {group.confirmedCount} confirmed
+                          {group.dueCount > 0 ? ` · ${group.dueCount} due` : ''}
+                        </small>
+                      </div>
+                      <span className="diet-chevron">
+                        {expanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                      </span>
+                    </button>
+                    {group.clientObj && (
+                      <button
+                        type="button"
+                        className="btn-outline small"
+                        onClick={() => onAddDiet?.(group.clientObj)}
+                        title={`Add meal for ${group.clientName}`}
+                      >
+                        <Plus size={14} /> Add
+                      </button>
+                    )}
+                  </div>
 
-              {isStaff ? (
-                <div className="row-actions">
-                  <span className={`status-pill ${d.confirmedToday ? 'success' : timer.status === 'due' ? 'warning' : 'neutral'}`}>
-                    {d.confirmedToday ? `Confirmed ${fmtTime(d.confirmedAt)}` : timer.status === 'due' ? 'Due' : 'Pending'}
-                  </span>
-                  <button className="icon-btn small" onClick={() => onEditDiet(d)} title="Edit" type="button">
-                    <Edit3 size={14} />
-                  </button>
-                  <button className="icon-btn small danger-hover" onClick={() => onDeleteDiet(d)} title="Delete" type="button">
-                    <Trash2 size={14} />
-                  </button>
+                  {expanded && (
+                    <div className="diet-client-body">
+                      {group.meals.map((meal) => renderDietRow(meal, false))}
+                    </div>
+                  )}
                 </div>
-              ) : d.confirmedToday ? (
-                <span className="status-pill success">
-                  <Check size={12} /> Confirmed {fmtTime(d.confirmedAt)}
-                </span>
-              ) : (
-                <button
-                  className={timer.status === 'due' ? 'btn-primary small' : 'btn-outline small'}
-                  disabled={busy}
-                  onClick={() => onConfirmMeal(d)}
-                  type="button"
-                >
-                  {timer.status === 'due' ? 'Confirm Meal' : `${timer.countdown} · Take`}
-                </button>
-              )}
-            </div>
-          );
-        })}
-
-        {!filteredDiets.length && (
-          <div className="empty-state">
-            {isStaff ? 'No diet meals scheduled yet. Tap "+ Add diet meal" to set a meal timer.' : 'No diet meals assigned yet.'}
+              );
+            })}
+            {!clientGroups.length && (
+              <div className="empty-state">
+                No diet meals scheduled yet. Tap &quot;+ Add diet meal&quot; to set a meal timer.
+              </div>
+            )}
           </div>
+        ) : (
+          <>
+            {filteredDiets.map((d) => renderDietRow(d, false))}
+            {!filteredDiets.length && (
+              <div className="empty-state">No diet meals assigned yet.</div>
+            )}
+          </>
         )}
       </div>
 
