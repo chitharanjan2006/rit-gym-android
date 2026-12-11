@@ -12,7 +12,7 @@ import DietLog from '../models/DietLog.js';
 import Notification from '../models/Notification.js';
 import WhatsAppFollowUp from '../models/WhatsAppFollowUp.js';
 import MessageTemplate from '../models/MessageTemplate.js';
-import SystemConfig, { getSystemConfig, invalidateSystemConfigCache, recordAuditLog } from '../models/SystemConfig.js';
+import SystemConfig, { getOwnerSubscriptionState, getSystemConfig, invalidateSystemConfigCache, recordAuditLog } from '../models/SystemConfig.js';
 import { getLocalDateKey, syncDietReminders, syncExpiryNotifications } from '../notifications.js';
 import {
   flushPendingWhatsAppMessages,
@@ -185,6 +185,103 @@ router.patch('/config', async (req, res) => {
   invalidateSystemConfigCache();
   const refreshed = await getSystemConfig({ fresh: true });
   res.json(refreshed || updated);
+});
+
+router.patch('/owner-subscription', async (req, res) => {
+  try {
+    const {
+      action = 'save_settings',
+      amount,
+      durationDays,
+      freeClientLimit,
+      planName,
+      paymentInstructions,
+      autoApprove,
+    } = req.body || {};
+
+    const cfg = await getSystemConfig({ fresh: true });
+    const current = getOwnerSubscriptionState(cfg);
+    const nextSub = { ...current };
+    delete nextSub.isExpired;
+
+    if (amount !== undefined) {
+      if (amount === null || String(amount).trim() === '') {
+        nextSub.amount = null;
+      } else {
+        const parsedAmount = Number(amount);
+        if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+          return res.status(400).json({ message: 'Subscription amount must be 0 or greater' });
+        }
+        nextSub.amount = parsedAmount;
+      }
+    }
+    if (durationDays !== undefined) {
+      const parsedDays = Number(durationDays);
+      if (!Number.isFinite(parsedDays) || parsedDays < 1) {
+        return res.status(400).json({ message: 'Duration must be at least 1 day' });
+      }
+      nextSub.durationDays = Math.floor(parsedDays);
+    }
+    if (freeClientLimit !== undefined) {
+      const parsedLimit = Number(freeClientLimit);
+      if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+        return res.status(400).json({ message: 'Free client limit must be at least 1' });
+      }
+      nextSub.freeClientLimit = Math.floor(parsedLimit);
+    }
+    if (planName !== undefined && String(planName).trim()) {
+      nextSub.planName = String(planName).trim();
+    }
+    if (paymentInstructions !== undefined) {
+      nextSub.paymentInstructions = String(paymentInstructions).trim();
+    }
+    if (autoApprove !== undefined) {
+      nextSub.autoApprove = Boolean(autoApprove);
+    }
+
+    let logDetails = 'Updated owner subscription settings';
+    if (action === 'activate') {
+      const now = new Date();
+      nextSub.active = true;
+      nextSub.activatedAt = now;
+      nextSub.expiresAt = new Date(now.getTime() + nextSub.durationDays * 86400000);
+      nextSub.requestStatus = 'approved';
+      logDetails = `Activated owner subscription (${nextSub.planName} · ${nextSub.durationDays} days)`;
+    } else if (action === 'revoke') {
+      nextSub.active = false;
+      nextSub.expiresAt = null;
+      nextSub.requestStatus = 'none';
+      logDetails = `Revoked owner subscription back to ${nextSub.freeClientLimit}-client free limit`;
+    } else if (action === 'reject') {
+      nextSub.active = false;
+      nextSub.requestStatus = 'rejected';
+      logDetails = 'Marked owner subscription request as declined';
+    }
+
+    await SystemConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { ownerSubscription: nextSub } },
+      { new: true, upsert: true }
+    );
+
+    const actor = await User.findById(req.user.id).select('name').lean();
+    await recordAuditLog({
+      actor: { id: req.user.id, name: actor?.name || 'Super Admin' },
+      action: 'owner_subscription',
+      target: nextSub.planName,
+      details: logDetails,
+    });
+
+    invalidateSystemConfigCache();
+    const refreshed = await getSystemConfig({ fresh: true });
+    res.json({
+      ok: true,
+      config: refreshed,
+      ownerSubscription: getOwnerSubscriptionState(refreshed),
+    });
+  } catch {
+    res.status(500).json({ message: 'Failed to update owner subscription settings' });
+  }
 });
 
 router.post('/users', async (req, res) => {

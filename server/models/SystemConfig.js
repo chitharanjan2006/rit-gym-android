@@ -25,6 +25,21 @@ const systemConfigSchema = new mongoose.Schema({
     allowAutoWhatsapp: { type: Boolean, default: true },
     allowDietReminders: { type: Boolean, default: true },
   },
+  ownerSubscription: {
+    freeClientLimit: { type: Number, default: 20 },
+    planName: { type: String, default: 'Owner Unlimited Pro', trim: true },
+    amount: { type: Number, default: null },
+    durationDays: { type: Number, default: 30 },
+    paymentInstructions: { type: String, default: '', trim: true },
+    autoApprove: { type: Boolean, default: false },
+    active: { type: Boolean, default: false },
+    activatedAt: { type: Date },
+    expiresAt: { type: Date },
+    requestStatus: { type: String, enum: ['none', 'pending', 'approved', 'rejected'], default: 'none' },
+    requestedAt: { type: Date },
+    requestedByName: { type: String, default: '', trim: true },
+    requestedNote: { type: String, default: '', trim: true },
+  },
   attendancePrivacyHash: { type: String, default: '' },
   auditLogs: { type: [auditEntrySchema], default: [] },
 }, { timestamps: true });
@@ -40,6 +55,34 @@ let cachedConfigAt = 0;
 export function invalidateSystemConfigCache() {
   cachedConfig = null;
   cachedConfigAt = 0;
+}
+
+export function getOwnerSubscriptionState(cfg) {
+  const sub = cfg?.ownerSubscription || {};
+  const freeClientLimit = Math.max(1, Number(sub.freeClientLimit) || 20);
+  const durationDays = Math.max(1, Number(sub.durationDays) || 30);
+  const hasAmount = sub.amount !== null && sub.amount !== undefined && sub.amount !== '' && Number.isFinite(Number(sub.amount)) && Number(sub.amount) >= 0;
+  const amount = hasAmount ? Number(sub.amount) : null;
+  const expiresAt = sub.expiresAt ? new Date(sub.expiresAt) : null;
+  const isExpired = Boolean(expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() < Date.now());
+  const active = Boolean(sub.active && !isExpired);
+
+  return {
+    freeClientLimit,
+    planName: sub.planName || 'Owner Unlimited Pro',
+    amount,
+    durationDays,
+    paymentInstructions: sub.paymentInstructions || '',
+    autoApprove: Boolean(sub.autoApprove),
+    active,
+    isExpired,
+    activatedAt: sub.activatedAt || null,
+    expiresAt: sub.expiresAt || null,
+    requestStatus: sub.requestStatus || 'none',
+    requestedAt: sub.requestedAt || null,
+    requestedByName: sub.requestedByName || '',
+    requestedNote: sub.requestedNote || '',
+  };
 }
 
 export async function getSystemConfig({ fresh = false } = {}) {

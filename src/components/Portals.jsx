@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowUpRight, Bell, CalendarCheck, Check,
-  Clock3, Dumbbell, Edit3, Mail, MessageCircle, Phone, Plus, ShieldCheck, Trash2, Trophy, Users, Utensils,
+  Clock3, Crown, Dumbbell, Edit3, Mail, MessageCircle, Phone, Plus, ShieldCheck, Trash2, Trophy, Users, Utensils,
 } from 'lucide-react';
 import {
   buildFollowUpDraft, buildWhatsAppUrl, dateDiff, DAYS, fmtDate, fmtTime, getStatusMeta,
@@ -424,6 +424,117 @@ export function MembershipPage({ plans, clients, trainers, onAddPlan, onEditPlan
         <ClientTable clients={clients} trainers={trainers} onView={onViewClient} onEdit={onEditClient} />
       </div>
     </>
+  );
+}
+
+export function OwnerSubscriptionPage({ clientsCount = 0, subscription = {}, onRequestUpgrade, busy }) {
+  const freeLimit = Math.max(1, Number(subscription?.freeClientLimit || 20));
+  const active = Boolean(subscription?.active);
+  const amount = subscription?.amount;
+  const hasAmount = amount !== null && amount !== undefined && amount !== '' && Number(amount) > 0;
+  const days = Number(subscription?.durationDays || 30);
+  const pct = active ? 100 : Math.min(100, Math.round((clientsCount / freeLimit) * 100));
+  const limitReached = !active && clientsCount >= freeLimit;
+  const isPending = !active && subscription?.requestStatus === 'pending';
+  const [note, setNote] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onRequestUpgrade?.(note.trim());
+    setNote('');
+  };
+
+  return (
+    <div className="membership-detail">
+      <div className="membership-hero-card">
+        <div className="card-label">
+          OWNER PORTAL SUBSCRIPTION <Crown size={17} />
+        </div>
+        <h2>{active ? (subscription?.planName || 'Owner Unlimited Pro') : 'Free Tier (Up to 20 Clients)'}</h2>
+        <p>
+          {active
+            ? 'Unlimited client capacity unlocked for your gym portal.'
+            : `You can add up to ${freeLimit} clients on the free tier. Upgrade to add more than ${freeLimit} clients.`}
+        </p>
+        <div className="membership-count">
+          {active ? 'UNLIMITED' : `${clientsCount} / ${freeLimit}`}
+          {!active && <small>free clients used</small>}
+        </div>
+        <div className="membership-track"><span style={{ width: `${pct}%` }} /></div>
+        <div className="membership-foot">
+          <span>
+            {active
+              ? `Valid until ${fmtDate(subscription?.expiresAt)}`
+              : limitReached
+                ? `Limit reached (${clientsCount}/${freeLimit}) — Upgrade required to add more clients`
+                : `${Math.max(0, freeLimit - clientsCount)} free client slots remaining`}
+          </span>
+          <span className={`status-pill ${active ? 'success' : isPending ? 'warning' : limitReached ? 'danger' : 'neutral'}`}>
+            {active ? 'Pro Active' : isPending ? 'Pending Approval' : limitReached ? 'Upgrade Needed' : 'Free Tier'}
+          </span>
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader
+          title={subscription?.planName || 'Owner Unlimited Pro'}
+          subtitle="Pricing and activation rules are managed centrally by Super Admin"
+        />
+        <div className="detail-grid" style={{ marginBottom: 14 }}>
+          <div>
+            <small>Subscription Amount</small>
+            <b>{hasAmount ? `₹${amount}` : 'Set by Super Admin'}</b>
+          </div>
+          <div>
+            <small>Billing Cycle</small>
+            <b>{days} day{days === 1 ? '' : 's'}</b>
+          </div>
+          <div>
+            <small>Client Limit After Upgrade</small>
+            <b>Unlimited Clients</b>
+          </div>
+          <div>
+            <small>Free Client Quota</small>
+            <b>{freeLimit} Clients</b>
+          </div>
+        </div>
+
+        {subscription?.paymentInstructions && (
+          <div className="sa-vault-banner" style={{ marginBottom: 14 }}>
+            <ShieldCheck size={18} />
+            <div>
+              <b>Payment Instructions</b>
+              <small>{subscription.paymentInstructions}</small>
+            </div>
+          </div>
+        )}
+
+        {!active && (
+          <form className="form-grid" onSubmit={handleSubmit}>
+            <label className="field wide">
+              <span>Payment Reference / Request Note (optional)</span>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="e.g. UPI Ref / Transaction ID or upgrade note for Super Admin"
+              />
+            </label>
+            <div className="form-actions">
+              <button className="btn-primary" disabled={busy} type="submit">
+                <Crown size={15} />
+                {busy
+                  ? 'Submitting…'
+                  : subscription?.autoApprove
+                    ? `Activate ${hasAmount ? `(₹${amount})` : 'Pro Access'}`
+                    : isPending
+                      ? 'Resend Upgrade Request'
+                      : `Request Subscription Upgrade${hasAmount ? ` · ₹${amount}` : ''}`}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }
 

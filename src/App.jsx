@@ -12,7 +12,7 @@ import {
 } from './components/Shared';
 import {
   ClientDashboard, ClientFormModal, ClientMembership, MembershipPage,
-  MyTrainer, OwnerDashboard, PlanFormModal, ProfileEditModal, TrainerDashboard,
+  MyTrainer, OwnerDashboard, OwnerSubscriptionPage, PlanFormModal, ProfileEditModal, TrainerDashboard,
   TrainerFormModal, WhatsAppFollowUpModal, WorkoutFormModal, WorkoutProgressModal,
 } from './components/Portals';
 import { DietAlertModal, DietFormModal, DietPage, playDietAlertSound } from './components/Diet';
@@ -774,6 +774,7 @@ export default function App() {
         ['Clients', Users],
         ['Trainers', UserRoundCog],
         ['Memberships', ClipboardList],
+        ['Subscription', Crown],
         ['Attendance', CalendarCheck],
         ['MIS Reports', BarChart3],
         ['Auto Messages', MessageCircle],
@@ -842,6 +843,46 @@ export default function App() {
     ];
   }, [user?.role]);
 
+  const ownerSub = publicConfig?.ownerSubscription || {
+    freeClientLimit: 20,
+    planName: 'Owner Unlimited Pro',
+    amount: null,
+    durationDays: 30,
+    active: false,
+  };
+
+  const openAddClient = (preset = null) => {
+    if (!ownerSub.active && clients.length >= (ownerSub.freeClientLimit || 20)) {
+      setModal('');
+      setSelected(null);
+      setPage('Subscription');
+      notify(`Free limit (${ownerSub.freeClientLimit || 20} clients) reached — upgrade Owner Subscription to add more.`);
+      return;
+    }
+    setSelected(preset);
+    setModal('clientForm');
+  };
+
+  const requestOwnerSubscription = async (note) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest('/owner/subscription/request', token, {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      });
+      if (res.publicConfig) {
+        setPublicConfig(res.publicConfig);
+      }
+      notify(res.message || 'Subscription request sent to Super Admin');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveClient = async (form, id) => {
     setBusy(true);
     setErrorMsg('');
@@ -860,6 +901,11 @@ export default function App() {
       setSelected(null);
       await loadData();
     } catch (err) {
+      if (/Owner Subscription|Free limit/i.test(err.message || '')) {
+        setModal('');
+        setSelected(null);
+        setPage('Subscription');
+      }
       setErrorMsg(err.message);
     } finally {
       setBusy(false);
@@ -1756,7 +1802,7 @@ export default function App() {
             {isAdmin && (
               <button
                 className="btn-primary small"
-                onClick={() => { setSelected(null); setModal('clientForm'); }}
+                onClick={() => openAddClient()}
                 type="button"
               >
                 <Plus size={15} /> Add client
@@ -1828,7 +1874,7 @@ export default function App() {
             </div>
             <div className="heading-actions">
               {isAdmin && page === 'Clients' && (
-                <button className="btn-primary" onClick={() => { setSelected(null); setModal('clientForm'); }} type="button">
+                <button className="btn-primary" onClick={() => openAddClient()} type="button">
                   <Plus size={17} /> Add client
                 </button>
               )}
@@ -1869,7 +1915,7 @@ export default function App() {
               notices={allNotices}
               attendance={attendance}
               setPage={setPage}
-              onAddClient={() => { setSelected(null); setModal('clientForm'); }}
+              onAddClient={() => openAddClient()}
               onAddTrainer={() => { setSelected(null); setModal('trainerForm'); }}
               onWhatsAppClient={openWhatsAppFollowUp}
             />
@@ -1877,6 +1923,21 @@ export default function App() {
 
           {isAdmin && page === 'Clients' && (
             <>
+              {!ownerSub.active && (
+                <div className="att-privacy-bar" style={{ marginBottom: 14 }}>
+                  <div>
+                    <b>Free Client Quota: {clients.length} / {ownerSub.freeClientLimit || 20} used</b>
+                    <small>
+                      {clients.length >= (ownerSub.freeClientLimit || 20)
+                        ? 'Limit reached. Activate Owner Subscription to add more clients.'
+                        : `${Math.max(0, (ownerSub.freeClientLimit || 20) - clients.length)} free slots left before Owner Subscription is required.`}
+                    </small>
+                  </div>
+                  <button className="btn-outline small" onClick={() => setPage('Subscription')} type="button">
+                    <Crown size={14} /> Subscription
+                  </button>
+                </div>
+              )}
               <div className="toolbar">
                 <div className="search-box">
                   <Search size={17} />
@@ -1957,7 +2018,16 @@ export default function App() {
               onDeletePlan={confirmDeletePlan}
               onViewClient={(c) => { setSelected(c); setModal('viewClient'); }}
               onEditClient={(c) => { setSelected(c); setModal('clientForm'); }}
-              onSelectPlanForClient={(p) => { setSelected({ plan: p.name, planId: p._id }); setModal('clientForm'); }}
+              onSelectPlanForClient={(p) => openAddClient({ plan: p.name, planId: p._id })}
+            />
+          )}
+
+          {isAdmin && page === 'Subscription' && (
+            <OwnerSubscriptionPage
+              clientsCount={clients.length}
+              subscription={ownerSub}
+              onRequestUpgrade={requestOwnerSubscription}
+              busy={busy}
             />
           )}
 

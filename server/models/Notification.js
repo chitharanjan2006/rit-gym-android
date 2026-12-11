@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 const notificationSchema = new mongoose.Schema({
   recipientId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  recipientRole: { type: String, enum: ['owner', 'trainer', 'client'], required: true },
+  recipientRole: { type: String, enum: ['superadmin', 'owner', 'trainer', 'client'], required: true },
   senderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   relatedClientId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   type: {

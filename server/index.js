@@ -56,7 +56,7 @@ import {
 import premiumRouter from './routes/premium.js';
 import misReportsRouter from './routes/misReports.js';
 import superAdminRouter from './routes/superAdmin.js';
-import { getSystemConfig, invalidateSystemConfigCache } from './models/SystemConfig.js';
+import SystemConfig, { getOwnerSubscriptionState, getSystemConfig, invalidateSystemConfigCache } from './models/SystemConfig.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -705,6 +705,7 @@ function toPublicConfig(cfg) {
       allowAutoWhatsapp: f.allowAutoWhatsapp !== false,
       allowDietReminders: f.allowDietReminders !== false,
     },
+    ownerSubscription: getOwnerSubscriptionState(cfg),
     attendancePrivacyCustomPassword: Boolean(cfg?.attendancePrivacyHash),
   };
 }
@@ -712,6 +713,89 @@ function toPublicConfig(cfg) {
 app.get('/api/owner/summary', auth, allow('owner'), async (req, res) => {
   syncExpiryAndWhatsApp().catch(() => {});
   res.json(await buildOwnerSummaryData(req.user.id));
+});
+
+app.get('/api/owner/subscription', auth, allow('owner'), async (_, res) => {
+  const [cfg, clientCount] = await Promise.all([
+    getSystemConfig({ fresh: true }),
+    User.countDocuments({ role: 'client' }),
+  ]);
+  res.json({
+    clientCount,
+    ...getOwnerSubscriptionState(cfg),
+  });
+});
+
+app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, res) => {
+  try {
+    const note = String(req.body?.note || '').trim();
+    const [cfg, ownerUser, clientCount] = await Promise.all([
+      getSystemConfig({ fresh: true }),
+      User.findById(req.user.id).select('name email').lean(),
+      User.countDocuments({ role: 'client' }),
+    ]);
+
+    const current = getOwnerSubscriptionState(cfg);
+    const nextSub = { ...current };
+    delete nextSub.isExpired;
+
+    const now = new Date();
+    if (current.autoApprove) {
+      nextSub.active = true;
+      nextSub.activatedAt = now;
+      nextSub.expiresAt = new Date(now.getTime() + current.durationDays * 86400000);
+      nextSub.requestStatus = 'approved';
+      nextSub.requestedAt = now;
+      nextSub.requestedByName = ownerUser?.name || 'Owner';
+      nextSub.requestedNote = note;
+    } else {
+      nextSub.requestStatus = 'pending';
+      nextSub.requestedAt = now;
+      nextSub.requestedByName = ownerUser?.name || 'Owner';
+      nextSub.requestedNote = note;
+    }
+
+    const updatedCfg = await SystemConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { ownerSubscription: nextSub } },
+      { new: true, upsert: true }
+    ).lean();
+    invalidateSystemConfigCache();
+
+    // Notify Super Admin accounts inside Notifications
+    const superAdmins = await User.find({ role: 'superadmin' }).select('_id').lean();
+    if (superAdmins.length) {
+      await Notification.insertMany(
+        superAdmins.map((sa) => ({
+          recipientId: sa._id,
+          recipientRole: 'superadmin',
+          senderId: req.user.id,
+          type: 'owner_message',
+          title: current.autoApprove
+            ? `Owner Subscription Activated (${ownerUser?.name || 'Owner'})`
+            : `Owner Subscription Upgrade Requested (${ownerUser?.name || 'Owner'})`,
+          message: current.autoApprove
+            ? `${ownerUser?.name || 'Owner'} activated ${current.planName} (${clientCount} clients).`
+            : `${ownerUser?.name || 'Owner'} requested ${current.planName} (${clientCount}/${current.freeClientLimit} clients used)${note ? ` · Note: ${note}` : ''}. Approve in Command Center.`,
+          urgent: !current.autoApprove,
+          read: false,
+        }))
+      ).catch(() => {});
+    }
+
+    const subState = getOwnerSubscriptionState(updatedCfg);
+    res.json({
+      ok: true,
+      clientCount,
+      subscription: subState,
+      publicConfig: toPublicConfig(updatedCfg),
+      message: current.autoApprove
+        ? `${subState.planName} activated! Unlimited clients enabled.`
+        : 'Subscription request sent to Super Admin for approval.',
+    });
+  } catch {
+    res.status(500).json({ message: 'Could not submit subscription request' });
+  }
 });
 
 app.get('/api/owner/bootstrap', auth, allow('owner'), async (req, res) => {
@@ -802,6 +886,20 @@ app.post('/api/users', auth, allow('owner'), async (req, res) => {
     } = await resolveSubscriptionFields({ plan, planId, startDate, expiryDate });
 
     if (role === 'client') {
+      const [cfg, clientCount] = await Promise.all([
+        getSystemConfig({ fresh: true }),
+        User.countDocuments({ role: 'client' }),
+      ]);
+      const subState = getOwnerSubscriptionState(cfg);
+      if (!subState.active && clientCount >= subState.freeClientLimit) {
+        return res.status(402).json({
+          code: 'OWNER_SUBSCRIPTION_REQUIRED',
+          clientCount,
+          freeClientLimit: subState.freeClientLimit,
+          message: `Free limit of ${subState.freeClientLimit} clients reached (${clientCount}/${subState.freeClientLimit}). Activate Owner Subscription to add more clients.`,
+        });
+      }
+
       memberId = await generateUniqueCode('memberId', 100, 999);
       if (!memberId) return res.status(500).json({ message: 'No available 3-digit Member IDs' });
 

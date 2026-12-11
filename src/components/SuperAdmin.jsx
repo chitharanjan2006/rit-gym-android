@@ -38,6 +38,14 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
 
   // Config draft state
   const [cfgDraft, setCfgDraft] = useState(null);
+  const [subDraft, setSubDraft] = useState({
+    amount: '',
+    durationDays: 30,
+    freeClientLimit: 20,
+    planName: 'Owner Unlimited Pro',
+    paymentInstructions: '',
+    autoApprove: false,
+  });
 
   // User governance state
   const [userSearch, setUserSearch] = useState('');
@@ -66,6 +74,15 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
       const res = await apiRequest('/superadmin/overview', token);
       setData(res);
       setCfgDraft(res.config);
+      const os = res.config?.ownerSubscription || {};
+      setSubDraft({
+        amount: os.amount !== null && os.amount !== undefined ? String(os.amount) : '',
+        durationDays: Number(os.durationDays || 30),
+        freeClientLimit: Number(os.freeClientLimit || 20),
+        planName: os.planName || 'Owner Unlimited Pro',
+        paymentInstructions: os.paymentInstructions || '',
+        autoApprove: Boolean(os.autoApprove),
+      });
     } catch (err) {
       setError(err.message || 'Failed to load Super Admin telemetry');
     } finally {
@@ -104,6 +121,38 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
       bannerActive: cfgDraft.bannerActive,
       bannerText: cfgDraft.bannerText,
     });
+  };
+
+  const updateOwnerSubscription = async (action = 'save_settings') => {
+    setBusy(true);
+    try {
+      const res = await apiRequest('/superadmin/owner-subscription', token, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          action,
+          amount: subDraft.amount === '' ? null : Number(subDraft.amount),
+          durationDays: Number(subDraft.durationDays || 30),
+          freeClientLimit: Number(subDraft.freeClientLimit || 20),
+          planName: subDraft.planName,
+          paymentInstructions: subDraft.paymentInstructions,
+          autoApprove: Boolean(subDraft.autoApprove),
+        }),
+      });
+      setCfgDraft(res.config);
+      setData((prev) => (prev ? { ...prev, config: res.config } : prev));
+      onNotify?.(
+        action === 'activate'
+          ? 'Owner Subscription activated!'
+          : action === 'revoke'
+            ? 'Owner Subscription revoked to Free Tier'
+            : 'Owner subscription settings saved'
+      );
+      onRefreshParent?.();
+    } catch (err) {
+      onNotify?.(err.message || 'Could not update owner subscription');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSortUsers = (key) => {
@@ -428,6 +477,133 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
               <div className="form-actions">
                 <button className="btn-primary" type="submit" disabled={busy}>
                   <Check size={15} /> Save Global Copy
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Owner Subscription Pricing & Client Limit Settings */}
+          <div className="panel" style={{ gridColumn: '1 / -1' }}>
+            <div className="panel-header">
+              <div>
+                <h3>Owner Subscription &amp; Client Limit Settings</h3>
+                <p>
+                  Configure subscription pricing for Owners wanting to add more than {subDraft.freeClientLimit || 20} clients.
+                </p>
+              </div>
+              <span
+                className={`status-pill ${
+                  cfgDraft.ownerSubscription?.active
+                    ? 'success'
+                    : cfgDraft.ownerSubscription?.requestStatus === 'pending'
+                      ? 'warning'
+                      : 'neutral'
+                }`}
+              >
+                {cfgDraft.ownerSubscription?.active
+                  ? `Active · Expires ${fmtDate(cfgDraft.ownerSubscription.expiresAt)}`
+                  : cfgDraft.ownerSubscription?.requestStatus === 'pending'
+                    ? 'Upgrade Requested'
+                    : `Free Tier (${subDraft.freeClientLimit || 20} Client Limit)`}
+              </span>
+            </div>
+
+            {cfgDraft.ownerSubscription?.requestStatus === 'pending' && (
+              <div className="sa-vault-banner" style={{ marginBottom: 14 }}>
+                <Crown size={18} />
+                <div>
+                  <b>Pending Owner Request ({cfgDraft.ownerSubscription.requestedByName || 'Owner'})</b>
+                  <small>
+                    Requested {fmtDate(cfgDraft.ownerSubscription.requestedAt)}
+                    {cfgDraft.ownerSubscription.requestedNote ? ` · Note: ${cfgDraft.ownerSubscription.requestedNote}` : ''}
+                  </small>
+                </div>
+              </div>
+            )}
+
+            <form
+              className="form-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                updateOwnerSubscription('save_settings');
+              }}
+            >
+              <label className="field">
+                <span>Subscription Amount (₹)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={subDraft.amount}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, amount: e.target.value }))}
+                  placeholder="Set amount in ₹ (leave blank if custom)"
+                />
+              </label>
+              <label className="field">
+                <span>Duration (Days)</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={subDraft.durationDays}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, durationDays: e.target.value }))}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Free Client Limit</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={subDraft.freeClientLimit}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, freeClientLimit: e.target.value }))}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Plan Title</span>
+                <input
+                  value={subDraft.planName}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, planName: e.target.value }))}
+                  placeholder="Owner Unlimited Pro"
+                />
+              </label>
+              <label className="field wide">
+                <span>Payment / UPI Instructions for Owner (optional)</span>
+                <input
+                  value={subDraft.paymentInstructions}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, paymentInstructions: e.target.value }))}
+                  placeholder="e.g. Pay via UPI gymadmin@upi and enter transaction ref"
+                />
+              </label>
+              <label className="field wide" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(subDraft.autoApprove)}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, autoApprove: e.target.checked }))}
+                  style={{ width: 'auto' }}
+                />
+                <span>Allow Owner instant self-activation (without waiting for manual approval)</span>
+              </label>
+              <div className="form-actions" style={{ flexWrap: 'wrap' }}>
+                {cfgDraft.ownerSubscription?.active && (
+                  <button
+                    className="btn-outline"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => updateOwnerSubscription('revoke')}
+                  >
+                    Revoke to Free Limit
+                  </button>
+                )}
+                <button
+                  className="btn-outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => updateOwnerSubscription('activate')}
+                >
+                  <CheckCircle2 size={15} /> {cfgDraft.ownerSubscription?.active ? 'Renew Pro Plan' : 'Activate Owner Pro'}
+                </button>
+                <button className="btn-primary" type="submit" disabled={busy}>
+                  <Check size={15} /> Save Subscription Settings
                 </button>
               </div>
             </form>
