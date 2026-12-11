@@ -462,28 +462,43 @@ export default function App() {
     };
   }, []);
 
-  // Poll WhatsApp QR / connection status while owner is linking device
+  // Keep WhatsApp connection status live while pairing or viewing Auto Messages
   useEffect(() => {
     const status = whatsappData?.session?.status;
-    if (!token || user?.role !== 'owner' || !['connecting', 'qr'].includes(status)) return undefined;
+    const isLinking = status === 'connecting' || status === 'qr';
+    if (!token || user?.role !== 'owner' || (!isLinking && page !== 'Auto Messages')) return undefined;
     const id = setInterval(async () => {
       try {
         const session = await apiRequest('/whatsapp/session', token);
-        setWhatsappData((prev) => ({
-          ...prev,
-          session,
-          automated: session.status === 'connected' || prev.mode === 'cloud_api' || prev.mode === 'webhook',
-        }));
-        if (session.status === 'connected') {
-          notify(`WhatsApp connected (+${session.connectedPhone || 'linked'})`);
-          loadData(token);
-        }
+        setWhatsappData((prev) => {
+          const prevStatus = prev?.session?.status;
+          const prevQr = prev?.session?.qrDataUrl;
+          const prevPhone = prev?.session?.connectedPhone;
+          const prevKeep = prev?.session?.keepConnected;
+          if (
+            prevStatus === session.status &&
+            prevQr === session.qrDataUrl &&
+            prevPhone === session.connectedPhone &&
+            prevKeep === session.keepConnected
+          ) {
+            return prev;
+          }
+          if (session.status === 'connected' && prevStatus !== 'connected') {
+            notify(`WhatsApp connected (+${session.connectedPhone || 'linked'})`);
+            loadData(token);
+          }
+          return {
+            ...prev,
+            session,
+            automated: session.status === 'connected' || prev.mode === 'cloud_api' || prev.mode === 'webhook',
+          };
+        });
       } catch {
         // ignore transient polling error
       }
-    }, 2500);
+    }, isLinking ? 2500 : 5000);
     return () => clearInterval(id);
-  }, [token, user?.role, whatsappData?.session?.status]);
+  }, [token, user?.role, page, whatsappData?.session?.status]);
 
   // Real-time cross-portal sync (Trainer <-> Client <-> Owner) + Instagram-style external notification polling
   useEffect(() => {

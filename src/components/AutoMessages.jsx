@@ -385,7 +385,11 @@ export function AutoMessagesPage({
           </div>
           <div className="notice-actions">
             <span className={`status-pill ${whatsappData?.automated ? 'success' : 'warning'}`}>
-              {whatsappData?.automated ? 'Auto-Send Active' : 'WhatsApp Link Needed'}
+              {whatsappData?.automated
+                ? 'Auto-Send Active'
+                : whatsappData?.session?.paired && whatsappData?.session?.keepConnected
+                  ? 'Reconnecting…'
+                  : 'WhatsApp Link Needed'}
             </span>
             <button className="btn-outline small" onClick={onRefresh} type="button" disabled={isWorking}>
               <RefreshCw size={13} className={isWorking ? 'spin' : ''} /> Refresh
@@ -398,8 +402,22 @@ export function AutoMessagesPage({
             {whatsappData?.session?.status === 'connected' ? (
               <div className="wa-link-row">
                 <div>
-                  <b>Connected (+{whatsappData.session.connectedPhone || 'WhatsApp'})</b>
-                  <small>All enabled triggers send instantly in the background — no manual action required.</small>
+                  <b>Connected (+{whatsappData.session.connectedPhone || 'WhatsApp'}) · Always-On Lock</b>
+                  <small>Saved permanently in cloud database and stays connected across restarts until you click Disconnect.</small>
+                </div>
+                {onDisconnectWhatsApp && (
+                  <button className="btn-outline small" onClick={onDisconnectWhatsApp} type="button" disabled={isWorking}>
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            ) : whatsappData?.session?.paired && whatsappData?.session?.keepConnected ? (
+              <div className="wa-link-row">
+                <div>
+                  <b>Auto-Reconnecting (+{whatsappData.session.connectedPhone || 'WhatsApp'})…</b>
+                  <small>
+                    Your linked WhatsApp session is saved and reconnecting automatically in the background. It will stay connected until you click Disconnect.
+                  </small>
                 </div>
                 {onDisconnectWhatsApp && (
                   <button className="btn-outline small" onClick={onDisconnectWhatsApp} type="button" disabled={isWorking}>
@@ -412,7 +430,7 @@ export function AutoMessagesPage({
                 <img className="wa-qr-img" src={whatsappData.session.qrDataUrl} alt="Scan WhatsApp QR code" />
                 <div className="wa-qr-copy">
                   <b>Scan with WhatsApp Linked Devices</b>
-                  <small>Once scanned, queued &amp; future messages send automatically.</small>
+                  <small>Once scanned, queued &amp; future messages send automatically and stay connected until you disconnect.</small>
                   {onDisconnectWhatsApp && (
                     <button className="btn-outline small" onClick={onDisconnectWhatsApp} type="button" disabled={isWorking}>
                       Cancel
@@ -423,7 +441,7 @@ export function AutoMessagesPage({
             ) : (
               <div className="wa-link-row">
                 <div>
-                  <b>{whatsappData?.session?.status === 'connecting' ? 'Generating QR…' : 'Connect WhatsApp for Instant Background Sending'}</b>
+                  <b>{whatsappData?.session?.status === 'connecting' ? 'Connecting WhatsApp…' : 'Connect WhatsApp for Instant Background Sending'}</b>
                   <small>
                     {whatsappData?.session?.lastError || 'Messages are auto-created and queued until WhatsApp is connected via QR.'}
                   </small>

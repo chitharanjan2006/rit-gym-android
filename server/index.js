@@ -42,6 +42,7 @@ import {
   getWhatsAppSessionState,
   initWhatsAppIfPaired,
   setIncomingWhatsAppHandler,
+  shutdownWhatsAppSession,
   startWhatsAppSession,
 } from './whatsappSession.js';
 import premiumRouter from './routes/premium.js';
@@ -2204,7 +2205,25 @@ const start = async () => {
     syncExpiryAndWhatsApp(true).catch(() => {});
   }, 60 * 1000);
   const port = process.env.PORT || 5001;
-  app.listen(port, '0.0.0.0', () => console.log(`GYM Mobile API running on port ${port}`));
+  const server = app.listen(port, '0.0.0.0', () => console.log(`GYM Mobile API running on port ${port}`));
+
+  const keepAliveOrigin = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+  if (keepAliveOrigin.startsWith('https://')) {
+    setInterval(() => {
+      if (getWhatsAppSessionState().keepConnected) {
+        fetch(`${keepAliveOrigin}/api/health`).catch(() => {});
+      }
+    }, 10 * 60 * 1000);
+  }
+
+  const gracefulShutdown = () => {
+    shutdownWhatsAppSession().catch(() => {}).finally(() => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2500).unref();
+    });
+  };
+  process.on('SIGTERM', gracefulShutdown);
+  process.on('SIGINT', gracefulShutdown);
 };
 
 start().catch((e) => {
