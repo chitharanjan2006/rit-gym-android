@@ -3,7 +3,11 @@ import mongoose from 'mongoose';
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  recoveryEmail: { type: String, lowercase: true, trim: true },
   password: { type: String, required: true },
+  resetCodeHash: { type: String },
+  resetCodeExpiresAt: { type: Date },
+  resetAttempts: { type: Number, default: 0 },
   role: { type: String, enum: ['superadmin', 'owner', 'trainer', 'client'], required: true },
   suspended: { type: Boolean, default: false },
   phone: { type: String, trim: true },

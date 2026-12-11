@@ -1484,6 +1484,7 @@ export const ProfilePage = memo(function ProfilePage({ user, buildId, theme, onS
         {[
           ['Full name', user?.name || '—'],
           ['Email address', user?.email || '—'],
+          ['Recovery email', user?.recoveryEmail || 'Not set (Add for forgot password)'],
           ['Phone number', user?.phone || 'Not set'],
           ['WhatsApp number', user?.whatsappNumber || user?.phone || 'Not set'],
           ['WhatsApp alerts', user?.whatsappOptIn === false ? 'Paused' : 'Connected'],

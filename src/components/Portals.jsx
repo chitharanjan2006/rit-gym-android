@@ -533,6 +533,7 @@ export function ClientFormModal({ initial, trainers, plans = [], onSave, onClose
   const [form, setForm] = useState({
     name: initial?.name || '',
     email: initial?.email || '',
+    recoveryEmail: initial?.recoveryEmail || '',
     password: '',
     phone: initial?.phone || '',
     whatsappNumber: initial?.whatsappNumber || '',
@@ -579,6 +580,7 @@ export function ClientFormModal({ initial, trainers, plans = [], onSave, onClose
         {!editing && <Field label="Password (min 6 chars)" type="password" value={form.password} onChange={(v) => setForm({ ...form, password: v })} required minLength={6} />}
         <Field label="Phone number" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
         <Field label="WhatsApp number (if different)" value={form.whatsappNumber} onChange={(v) => setForm({ ...form, whatsappNumber: v })} placeholder="e.g. +91 9876543210" />
+        <Field label="Recovery email (optional)" type="email" value={form.recoveryEmail} onChange={(v) => setForm({ ...form, recoveryEmail: v })} placeholder="member@gmail.com" />
         <label className="field">
           <span>Membership plan</span>
           <select value={form.plan} onChange={(e) => handlePlanChange(e.target.value)}>
@@ -627,6 +629,7 @@ export function TrainerFormModal({ initial, plans = [], onSave, onClose, busy })
   const [form, setForm] = useState({
     name: initial?.name || '',
     email: initial?.email || '',
+    recoveryEmail: initial?.recoveryEmail || '',
     password: '',
     phone: initial?.phone || '',
     experience: initial?.experience || '3 years',
@@ -670,6 +673,7 @@ export function TrainerFormModal({ initial, plans = [], onSave, onClose, busy })
         {!editing && <Field label="Email address" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} required />}
         {!editing && <Field label="Password (min 6 chars)" type="password" value={form.password} onChange={(v) => setForm({ ...form, password: v })} required minLength={6} />}
         <Field label="Phone number" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
+        <Field label="Recovery email (optional)" type="email" value={form.recoveryEmail} onChange={(v) => setForm({ ...form, recoveryEmail: v })} placeholder="trainer@gmail.com" />
         <Field label="Experience" value={form.experience} onChange={(v) => setForm({ ...form, experience: v })} />
         <label className="field">
           <span>Specialization</span>
@@ -867,6 +871,7 @@ export function WorkoutProgressModal({ workout, onSave, onClose, busy }) {
 export function ProfileEditModal({ user, selfMode = false, onSave, onClose, busy }) {
   const [form, setForm] = useState({
     name: user?.name || '',
+    recoveryEmail: user?.recoveryEmail || '',
     phone: user?.phone || '',
     whatsappNumber: user?.whatsappNumber || '',
     whatsappOptIn: user?.whatsappOptIn !== false,
@@ -886,6 +891,7 @@ export function ProfileEditModal({ user, selfMode = false, onSave, onClose, busy
     <Modal title={selfMode ? 'Edit your profile' : `Update ${user?.name}`} close={onClose}>
       <form className="form-grid" onSubmit={submit}>
         <Field label="Full name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} required />
+        <Field label="Recovery email (for forgot password)" type="email" value={form.recoveryEmail} onChange={(v) => setForm({ ...form, recoveryEmail: v })} placeholder="yourname@gmail.com" />
         <Field label="Phone number" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
         <Field label="WhatsApp number (optional)" value={form.whatsappNumber} onChange={(v) => setForm({ ...form, whatsappNumber: v })} placeholder="Defaults to phone number" />
         {(user?.role === 'client' || !selfMode) && (

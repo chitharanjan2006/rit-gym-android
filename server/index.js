@@ -41,10 +41,18 @@ import {
   disconnectWhatsAppSession,
   getWhatsAppSessionState,
   initWhatsAppIfPaired,
+  isWhatsAppSessionConnected,
+  sendViaWhatsAppSession,
   setIncomingWhatsAppHandler,
   shutdownWhatsAppSession,
   startWhatsAppSession,
 } from './whatsappSession.js';
+import {
+  isRecoveryMailerConfigured,
+  isValidEmailAddress,
+  maskEmailAddress,
+  sendRecoveryCodeEmail,
+} from './mailer.js';
 import premiumRouter from './routes/premium.js';
 import misReportsRouter from './routes/misReports.js';
 import superAdminRouter from './routes/superAdmin.js';
@@ -87,6 +95,7 @@ const safe = (u) => ({
   _id: u._id,
   name: u.name,
   email: u.email,
+  recoveryEmail: u.recoveryEmail || '',
   role: u.role,
   suspended: Boolean(u.suspended),
   phone: u.phone,
@@ -383,6 +392,151 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+app.post('/api/auth/forgot-password', async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || '').toLowerCase().trim();
+    if (!identifier) {
+      return res.status(400).json({ message: 'Please enter your email or recovery email address' });
+    }
+
+    const mailerReady = isRecoveryMailerConfigured();
+    const waReady = isWhatsAppSessionConnected();
+    if (!mailerReady && !waReady) {
+      return res.status(503).json({
+        message: 'Recovery mail is not configured on the server yet (set GMAIL_USER & GMAIL_APP_PASSWORD or SMTP_* / RESEND_API_KEY in server env), and WhatsApp AutoMessages is not connected.',
+      });
+    }
+
+    const u = await User.findOne({
+      role: { $in: ['owner', 'trainer', 'client'] },
+      $or: [{ email: identifier }, { recoveryEmail: identifier }],
+    });
+
+    if (!u) {
+      return res.json({
+        ok: true,
+        message: 'If an account matches that email or recovery email, a 6-digit recovery code has been sent.',
+      });
+    }
+    if (u.suspended) {
+      return res.status(403).json({ message: 'Your account is suspended. Contact Super Admin.' });
+    }
+
+    const candidateEmail = (
+      u.recoveryEmail ||
+      (u.role === 'owner' ? process.env.RECOVERY_EMAIL : '') ||
+      u.email ||
+      ''
+    ).toLowerCase().trim();
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    u.resetCodeHash = crypto.createHash('sha256').update(code).digest('hex');
+    u.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    u.resetAttempts = 0;
+    await u.save();
+
+    const channels = [];
+    const targets = [];
+
+    if (mailerReady && isValidEmailAddress(candidateEmail)) {
+      const mailRes = await sendRecoveryCodeEmail({ to: candidateEmail, name: u.name, code, expiresMinutes: 15 });
+      if (mailRes.sent) {
+        channels.push('email');
+        targets.push(maskEmailAddress(candidateEmail));
+      }
+    }
+
+    const rawPhone = getClientWhatsAppRawPhone(u);
+    const normalizedPhone = normalizeWhatsAppPhone(rawPhone);
+    if (waReady && normalizedPhone) {
+      const waMsg = `🔐 *GYM Password Reset Code:* *${code}*\n\nHi ${u.name}, enter this code in the app to reset your password. Valid for 15 minutes.`;
+      const waRes = await sendViaWhatsAppSession(normalizedPhone, waMsg);
+      if (waRes.status === 'sent') {
+        channels.push('whatsapp');
+        targets.push(`WhatsApp +***${normalizedPhone.slice(-4)}`);
+      }
+    }
+
+    if (!channels.length) {
+      u.resetCodeHash = undefined;
+      u.resetCodeExpiresAt = undefined;
+      u.resetAttempts = 0;
+      await u.save();
+      if (candidateEmail.endsWith('.local')) {
+        return res.status(400).json({
+          message: 'This account uses a .local email with no Recovery Email saved yet. Add a real Recovery Email in My Profile or connect WhatsApp AutoMessages.',
+        });
+      }
+      return res.status(503).json({
+        message: 'Could not deliver the recovery code. Check your Recovery Email or server mail configuration.',
+      });
+    }
+
+    res.json({
+      ok: true,
+      channels,
+      maskedTarget: targets.join(' & '),
+      message: `6-digit recovery code sent to ${targets.join(' and ')} (valid for 15 minutes).`,
+    });
+  } catch {
+    res.status(500).json({ message: 'Could not start password recovery' });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || '').toLowerCase().trim();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!identifier || !code || !newPassword) {
+      return res.status(400).json({ message: 'Email, 6-digit recovery code, and new password are required' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters' });
+    }
+
+    const u = await User.findOne({
+      role: { $in: ['owner', 'trainer', 'client'] },
+      $or: [{ email: identifier }, { recoveryEmail: identifier }],
+    });
+    if (!u || !u.resetCodeHash || !u.resetCodeExpiresAt) {
+      return res.status(400).json({ message: 'Invalid or expired recovery code. Request a new code.' });
+    }
+    if (u.resetCodeExpiresAt.getTime() < Date.now()) {
+      u.resetCodeHash = undefined;
+      u.resetCodeExpiresAt = undefined;
+      u.resetAttempts = 0;
+      await u.save();
+      return res.status(400).json({ message: 'Recovery code has expired. Please request a new code.' });
+    }
+    if ((u.resetAttempts || 0) >= 5) {
+      return res.status(429).json({ message: 'Too many invalid attempts. Please request a new recovery code.' });
+    }
+
+    const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
+    const matches =
+      submittedHash.length === u.resetCodeHash.length &&
+      crypto.timingSafeEqual(Buffer.from(submittedHash), Buffer.from(u.resetCodeHash));
+
+    if (!matches) {
+      u.resetAttempts = (u.resetAttempts || 0) + 1;
+      await u.save();
+      return res.status(400).json({ message: 'Incorrect recovery code. Check your email or WhatsApp and try again.' });
+    }
+
+    u.password = await bcrypt.hash(newPassword, 12);
+    u.resetCodeHash = undefined;
+    u.resetCodeExpiresAt = undefined;
+    u.resetAttempts = 0;
+    await u.save();
+
+    res.json({ ok: true, message: 'Password updated successfully! You can sign in now.' });
+  } catch {
+    res.status(500).json({ message: 'Could not reset password' });
+  }
+});
+
 app.get('/api/auth/me', auth, async (req, res) => {
   const u = await User.findById(req.user.id).populate('trainerId', 'name email phone specialty experience trainerCode');
   if (!u) return res.status(404).json({ message: 'Account not found' });
@@ -400,11 +554,18 @@ app.patch('/api/auth/me', auth, async (req, res) => {
   try {
     const u = await User.findById(req.user.id);
     if (!u) return res.status(404).json({ message: 'Account not found' });
-    const { name, phone, whatsappNumber, whatsappOptIn, age, weight, goalWeight, specialty, experience } = req.body;
+    const { name, recoveryEmail, phone, whatsappNumber, whatsappOptIn, age, weight, goalWeight, specialty, experience } = req.body;
     if (name !== undefined && !String(name).trim()) {
       return res.status(400).json({ message: 'Name cannot be empty' });
     }
     if (name?.trim()) u.name = name.trim();
+    if (recoveryEmail !== undefined) {
+      const cleanedRecovery = String(recoveryEmail).toLowerCase().trim();
+      if (cleanedRecovery && !isValidEmailAddress(cleanedRecovery)) {
+        return res.status(400).json({ message: 'Please enter a valid recovery email address' });
+      }
+      u.recoveryEmail = cleanedRecovery || undefined;
+    }
     if (phone !== undefined) u.phone = String(phone).trim();
     if (whatsappNumber !== undefined) u.whatsappNumber = String(whatsappNumber).trim();
     if (whatsappOptIn !== undefined) u.whatsappOptIn = Boolean(whatsappOptIn);
@@ -616,7 +777,7 @@ app.get('/api/users', auth, allow('owner', 'trainer'), async (req, res) => {
 app.post('/api/users', auth, allow('owner'), async (req, res) => {
   try {
     const {
-      name, email, password, role, phone, whatsappNumber, whatsappOptIn, plan, planId,
+      name, email, recoveryEmail, password, role, phone, whatsappNumber, whatsappOptIn, plan, planId,
       startDate, expiryDate, trainerId, age, weight, goalWeight, specialty, experience,
     } = req.body;
 
@@ -625,6 +786,10 @@ app.post('/api/users', auth, allow('owner'), async (req, res) => {
     }
     if (!name?.trim() || !email?.trim() || !password || String(password).length < 6) {
       return res.status(400).json({ message: 'Name, email and password (min 6 characters) are required' });
+    }
+    const cleanedRecovery = String(recoveryEmail || '').toLowerCase().trim();
+    if (cleanedRecovery && !isValidEmailAddress(cleanedRecovery)) {
+      return res.status(400).json({ message: 'Please enter a valid recovery email address' });
     }
 
     let memberId;
@@ -652,6 +817,7 @@ app.post('/api/users', auth, allow('owner'), async (req, res) => {
     const u = await User.create({
       name: name.trim(),
       email: email.toLowerCase().trim(),
+      recoveryEmail: cleanedRecovery || undefined,
       password: await bcrypt.hash(password, 12),
       role,
       phone: phone?.trim(),
@@ -697,7 +863,7 @@ app.patch('/api/users/:id', auth, allow('owner', 'trainer'), async (req, res) =>
     }
 
     const {
-      name, phone, whatsappNumber, whatsappOptIn, plan, planId, startDate, expiryDate, trainerId,
+      name, recoveryEmail, phone, whatsappNumber, whatsappOptIn, plan, planId, startDate, expiryDate, trainerId,
       age, weight, goalWeight, specialty, experience,
     } = req.body;
     const prevPlan = u.plan || '';
@@ -707,6 +873,13 @@ app.patch('/api/users/:id', auth, allow('owner', 'trainer'), async (req, res) =>
       return res.status(400).json({ message: 'Name cannot be empty' });
     }
     if (name?.trim()) u.name = name.trim();
+    if (recoveryEmail !== undefined) {
+      const cleanedRecovery = String(recoveryEmail).toLowerCase().trim();
+      if (cleanedRecovery && !isValidEmailAddress(cleanedRecovery)) {
+        return res.status(400).json({ message: 'Please enter a valid recovery email address' });
+      }
+      u.recoveryEmail = cleanedRecovery || undefined;
+    }
     if (phone !== undefined) u.phone = String(phone).trim();
     if (whatsappNumber !== undefined) u.whatsappNumber = String(whatsappNumber).trim();
     if (whatsappOptIn !== undefined) u.whatsappOptIn = Boolean(whatsappOptIn);

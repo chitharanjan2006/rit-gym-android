@@ -58,6 +58,14 @@ export default function App() {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [fpStep, setFpStep] = useState('request');
+  const [fpIdentifier, setFpIdentifier] = useState('');
+  const [fpCode, setFpCode] = useState('');
+  const [fpNewPass, setFpNewPass] = useState('');
+  const [fpConfirmPass, setFpConfirmPass] = useState('');
+  const [fpError, setFpError] = useState('');
+  const [fpInfo, setFpInfo] = useState('');
+  const [fpBusy, setFpBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -609,6 +617,69 @@ export default function App() {
       setLoginError(err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openForgotPasswordModal = () => {
+    setFpStep('request');
+    setFpIdentifier(loginEmail.trim());
+    setFpCode('');
+    setFpNewPass('');
+    setFpConfirmPass('');
+    setFpError('');
+    setFpInfo('');
+    setModal('forgotPassword');
+  };
+
+  const handleRequestResetCode = async (e) => {
+    e.preventDefault();
+    setFpBusy(true);
+    setFpError('');
+    setFpInfo('');
+    try {
+      const res = await apiRequest('/auth/forgot-password', '', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: fpIdentifier.trim() }),
+      });
+      setFpInfo(res.message || 'Recovery code sent. Check your recovery email.');
+      setFpStep('verify');
+    } catch (err) {
+      setFpError(err.message || 'Could not send recovery code');
+    } finally {
+      setFpBusy(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e) => {
+    e.preventDefault();
+    setFpError('');
+    if (fpNewPass.length < 6) {
+      setFpError('New password must be at least 6 characters');
+      return;
+    }
+    if (fpNewPass !== fpConfirmPass) {
+      setFpError('Passwords do not match');
+      return;
+    }
+    setFpBusy(true);
+    try {
+      const res = await apiRequest('/auth/reset-password', '', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: fpIdentifier.trim(),
+          code: fpCode.trim(),
+          newPassword: fpNewPass,
+        }),
+      });
+      setModal('');
+      if (fpIdentifier.includes('@')) setLoginEmail(fpIdentifier.trim());
+      setLoginPassword('');
+      setLoginError('');
+      notify(res.message || 'Password reset successful. Sign in now.');
+    } catch (err) {
+      setFpError(err.message || 'Could not reset password');
+    } finally {
+      setFpBusy(false);
     }
   };
 
@@ -1349,7 +1420,17 @@ export default function App() {
                 />
               </div>
               <div className="input-row">
-                <label>Password</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <label>Password</label>
+                  <button
+                    className="text-action"
+                    onClick={openForgotPasswordModal}
+                    type="button"
+                    style={{ fontSize: 11.5 }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <input
                   type="password"
                   placeholder="Your password"
@@ -1402,6 +1483,86 @@ export default function App() {
             </div>
           </div>
         </div>
+        {modal === 'forgotPassword' && (
+          <Modal title="Forgot Password & Recovery" close={() => setModal('')}>
+            {fpStep === 'request' ? (
+              <form className="form-grid" onSubmit={handleRequestResetCode}>
+                <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
+                  Enter your account email or saved Recovery Email. We will send a 6-digit verification code to reset your password.
+                </p>
+                <label className="field wide">
+                  <span>Login Email or Recovery Email</span>
+                  <input
+                    type="email"
+                    value={fpIdentifier}
+                    onChange={(e) => setFpIdentifier(e.target.value)}
+                    placeholder="you@gmail.com"
+                    required
+                    autoFocus
+                  />
+                </label>
+                {fpError && <p className="error-text field wide">{fpError}</p>}
+                <div className="form-actions">
+                  <button className="btn-outline" onClick={() => setModal('')} type="button">Cancel</button>
+                  <button className="btn-primary" disabled={fpBusy} type="submit">
+                    {fpBusy ? 'Sending…' : 'Send Recovery Code'} <ArrowUpRight size={16} />
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form className="form-grid" onSubmit={handleConfirmPasswordReset}>
+                {fpInfo && (
+                  <p className="positive field wide" style={{ marginBottom: 4 }}>
+                    {fpInfo}
+                  </p>
+                )}
+                <label className="field wide">
+                  <span>6-Digit Recovery Code</span>
+                  <input
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={fpCode}
+                    onChange={(e) => setFpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit code"
+                    required
+                    autoFocus
+                  />
+                </label>
+                <label className="field">
+                  <span>New Password (min 6 chars)</span>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={fpNewPass}
+                    onChange={(e) => setFpNewPass(e.target.value)}
+                    placeholder="New password"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Confirm Password</span>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={fpConfirmPass}
+                    onChange={(e) => setFpConfirmPass(e.target.value)}
+                    placeholder="Confirm password"
+                    required
+                  />
+                </label>
+                {fpError && <p className="error-text field wide">{fpError}</p>}
+                <div className="form-actions">
+                  <button className="btn-outline" onClick={() => { setFpError(''); setFpStep('request'); }} type="button">
+                    Change email
+                  </button>
+                  <button className="btn-primary" disabled={fpBusy} type="submit">
+                    {fpBusy ? 'Resetting…' : 'Reset Password'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </Modal>
+        )}
         {modal === 'superVault' && (
           <Modal title="Super Admin Master Vault" close={() => setModal('')}>
             <form className="form-grid" onSubmit={handleVaultUnlock}>
