@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
   CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2,
-  LogOut, Menu, MessageCircle, Palette, Plus, Search, Settings, ShieldCheck, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
+  LogOut, Menu, MessageCircle, Palette, Plus, Search, Settings, ShieldCheck, ShoppingBag, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
 import { dateDiff, doesDietApplyToday, fmtDate, getMealTimerState, getTrainerName, initials, openWhatsAppUrl } from './utils';
@@ -33,6 +33,7 @@ const PremiumHubPage = lazy(() => import('./components/PremiumHub').then((m) => 
 const MisReportsPage = lazy(() => import('./components/MisReports').then((m) => ({ default: m.MisReportsPage })));
 const AutoMessagesPage = lazy(() => import('./components/AutoMessages').then((m) => ({ default: m.AutoMessagesPage })));
 const SuperAdminPage = lazy(() => import('./components/SuperAdmin').then((m) => ({ default: m.SuperAdminPage })));
+const GymStorePage = lazy(() => import('./components/GymStore').then((m) => ({ default: m.GymStorePage })));
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('ritMobileToken') || '');
@@ -300,6 +301,14 @@ export default function App() {
   useEffect(() => {
     if (token) loadData(token);
   }, [token]);
+
+  useEffect(() => {
+    if (token && page === 'Subscription' && (user?.role === 'owner' || user?.role === 'superadmin')) {
+      apiRequest('/system/public-config', token)
+        .then((cfg) => { if (cfg) setPublicConfig(cfg); })
+        .catch(() => {});
+    }
+  }, [token, page, user?.role]);
 
   const checkLiveUpdate = async (manual = false) => {
     const now = Date.now();
@@ -775,6 +784,7 @@ export default function App() {
         ['Trainers', UserRoundCog],
         ['Memberships', ClipboardList],
         ['Subscription', Crown],
+        ['Gym Store', ShoppingBag],
         ['Attendance', CalendarCheck],
         ['MIS Reports', BarChart3],
         ['Auto Messages', MessageCircle],
@@ -788,6 +798,7 @@ export default function App() {
         ['Clients', Users],
         ['Diet', Utensils],
         ['Workouts', Dumbbell],
+        ['Gym Store', ShoppingBag],
         ['Notifications', Bell],
         ['My Profile', CircleUserRound],
       ];
@@ -798,6 +809,7 @@ export default function App() {
       ['Membership', ShieldCheck],
       ['Trainer', UserRoundCog],
       ['Workouts', Dumbbell],
+      ['Gym Store', ShoppingBag],
     ];
     if (publicConfig?.features?.allowGymHub !== false) {
       clientItems.push(['Gym Hub', Trophy]);
@@ -863,13 +875,20 @@ export default function App() {
     setModal('clientForm');
   };
 
-  const requestOwnerSubscription = async (note) => {
+  const requestOwnerSubscription = async (payload) => {
+    const body =
+      typeof payload === 'string'
+        ? { note: payload, transactionId: '' }
+        : {
+            note: payload?.note || '',
+            transactionId: payload?.transactionId || '',
+          };
     setBusy(true);
     setErrorMsg('');
     try {
       const res = await apiRequest('/owner/subscription/request', token, {
         method: 'POST',
-        body: JSON.stringify({ note }),
+        body: JSON.stringify(body),
       });
       if (res.publicConfig) {
         setPublicConfig(res.publicConfig);
@@ -2031,6 +2050,12 @@ export default function App() {
             />
           )}
 
+          {isAdmin && page === 'Gym Store' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Gym Store…</div>}>
+              <GymStorePage token={token} user={user} onNotify={notify} />
+            </Suspense>
+          )}
+
           {isAdmin && page === 'Attendance' && (
             <AttendancePage
               attendance={attendanceUnlocked ? attendance : []}
@@ -2153,6 +2178,12 @@ export default function App() {
             </>
           )}
 
+          {user.role === 'trainer' && page === 'Gym Store' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Gym Store…</div>}>
+              <GymStorePage token={token} user={user} onNotify={notify} />
+            </Suspense>
+          )}
+
           {user.role === 'trainer' && page === 'Notifications' && (
             <NotificationsPage
               user={user}
@@ -2199,6 +2230,11 @@ export default function App() {
           {user.role === 'client' && page === 'Membership' && <ClientMembership user={user} gymWhatsapp={gymWhatsapp} />}
           {user.role === 'client' && page === 'Trainer' && <MyTrainer user={user} />}
           {user.role === 'client' && page === 'Workouts' && <WorkoutPage workouts={workouts} />}
+          {user.role === 'client' && page === 'Gym Store' && (
+            <Suspense fallback={<div className="loading-bar"><Loader2 size={16} className="spin" /> Loading Gym Store…</div>}>
+              <GymStorePage token={token} user={user} onNotify={notify} />
+            </Suspense>
+          )}
 
           {user.role === 'client' && page === 'Notifications' && (
             <NotificationsPage

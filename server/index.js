@@ -56,7 +56,8 @@ import {
 import premiumRouter from './routes/premium.js';
 import misReportsRouter from './routes/misReports.js';
 import superAdminRouter from './routes/superAdmin.js';
-import SystemConfig, { getOwnerSubscriptionState, getSystemConfig, invalidateSystemConfigCache } from './models/SystemConfig.js';
+import storeRouter from './routes/store.js';
+import SystemConfig, { getOwnerSubscriptionState, getStorePaymentState, getSystemConfig, invalidateSystemConfigCache } from './models/SystemConfig.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -350,6 +351,7 @@ app.get('/api/export/relay/:id', (req, res) => {
 app.use('/api/premium', premiumRouter);
 app.use('/api/mis', misReportsRouter);
 app.use('/api/superadmin', superAdminRouter);
+app.use('/api/store', storeRouter);
 
 app.get('/download/apk', (_, res) => {
   const candidates = [
@@ -729,6 +731,7 @@ app.get('/api/owner/subscription', auth, allow('owner'), async (_, res) => {
 app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, res) => {
   try {
     const note = String(req.body?.note || '').trim();
+    const transactionId = String(req.body?.transactionId || '').trim();
     const [cfg, ownerUser, clientCount] = await Promise.all([
       getSystemConfig({ fresh: true }),
       User.findById(req.user.id).select('name email').lean(),
@@ -736,23 +739,28 @@ app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, re
     ]);
 
     const current = getOwnerSubscriptionState(cfg);
+    const hasUpiConfigured = Boolean(current.upiId || current.upiNumber);
+    if (hasUpiConfigured && transactionId.length < 4 && !current.autoApprove) {
+      return res.status(400).json({ message: 'Please enter the UPI Transaction ID / UTR after completing payment.' });
+    }
+
     const nextSub = { ...current };
     delete nextSub.isExpired;
 
     const now = new Date();
+    nextSub.requestedAt = now;
+    nextSub.requestedByName = ownerUser?.name || 'Owner';
+    nextSub.requestedNote = note;
+    nextSub.requestedTransactionId = transactionId;
+    nextSub.requestedAmount = current.amount;
+
     if (current.autoApprove) {
       nextSub.active = true;
       nextSub.activatedAt = now;
       nextSub.expiresAt = new Date(now.getTime() + current.durationDays * 86400000);
       nextSub.requestStatus = 'approved';
-      nextSub.requestedAt = now;
-      nextSub.requestedByName = ownerUser?.name || 'Owner';
-      nextSub.requestedNote = note;
     } else {
       nextSub.requestStatus = 'pending';
-      nextSub.requestedAt = now;
-      nextSub.requestedByName = ownerUser?.name || 'Owner';
-      nextSub.requestedNote = note;
     }
 
     const updatedCfg = await SystemConfig.findOneAndUpdate(
@@ -765,6 +773,8 @@ app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, re
     // Notify Super Admin accounts inside Notifications
     const superAdmins = await User.find({ role: 'superadmin' }).select('_id').lean();
     if (superAdmins.length) {
+      const utrSuffix = transactionId ? ` · UTR: ${transactionId}` : '';
+      const amtSuffix = current.amount !== null ? ` · ₹${current.amount}` : '';
       await Notification.insertMany(
         superAdmins.map((sa) => ({
           recipientId: sa._id,
@@ -773,10 +783,10 @@ app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, re
           type: 'owner_message',
           title: current.autoApprove
             ? `Owner Subscription Activated (${ownerUser?.name || 'Owner'})`
-            : `Owner Subscription Upgrade Requested (${ownerUser?.name || 'Owner'})`,
+            : `Owner UPI Upgrade Request (${ownerUser?.name || 'Owner'})`,
           message: current.autoApprove
-            ? `${ownerUser?.name || 'Owner'} activated ${current.planName} (${clientCount} clients).`
-            : `${ownerUser?.name || 'Owner'} requested ${current.planName} (${clientCount}/${current.freeClientLimit} clients used)${note ? ` · Note: ${note}` : ''}. Approve in Command Center.`,
+            ? `${ownerUser?.name || 'Owner'} activated ${current.planName} (${clientCount} clients${amtSuffix}${utrSuffix}).`
+            : `${ownerUser?.name || 'Owner'} submitted ${current.planName}${amtSuffix}${utrSuffix}${note ? ` · Note: ${note}` : ''}. Verify & approve in Command Center.`,
           urgent: !current.autoApprove,
           read: false,
         }))

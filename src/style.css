@@ -3739,3 +3739,373 @@ html {
     flex: 1 1 100%;
   }
 }
+
+/* ======================== UPI PAYMENT BOX & GYM STORE ======================== */
+.upi-payment-box {
+  background: var(--bg);
+  border: 1px solid var(--line-red);
+  border-radius: 14px;
+  padding: 14px;
+  margin-top: 8px;
+}
+.upi-payment-empty {
+  border-style: dashed;
+  border-color: var(--line);
+}
+.upi-payment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.upi-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 700 11px var(--font-display);
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--red-bright);
+  border: 1px solid var(--line-red);
+}
+.upi-payment-title {
+  margin: 6px 0 0;
+  font: 700 18px/1.15 var(--font-display);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--white);
+}
+.upi-amount-chip {
+  font: 800 22px/1 var(--font-display);
+  color: var(--white);
+  background: rgba(var(--accent-rgb), 0.22);
+  border: 1px solid var(--line-red);
+  border-radius: 10px;
+  padding: 6px 12px;
+}
+.upi-payment-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.upi-qr-frame {
+  background: #ffffff;
+  color: #111113;
+  padding: 10px;
+  border-radius: 12px;
+  text-align: center;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.upi-qr-img {
+  display: block;
+  width: 156px;
+  height: 156px;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.upi-qr-caption {
+  display: block;
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #18181b;
+}
+.upi-details-col {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.upi-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.upi-copy-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upi-code {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--white);
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+}
+.upi-copy-btn {
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+}
+.upi-app-launch-btn {
+  margin-top: 2px;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+}
+
+/* Gym Store */
+.store-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.store-hero-panel {
+  border-color: var(--line-red);
+}
+.store-hero-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.store-hero-title {
+  margin: 8px 0 0;
+  font-family: var(--font-hero);
+  font-size: clamp(24px, 4vw, 34px);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--white);
+}
+.store-hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.store-kpi-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.store-kpi-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--soft-white);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.store-kpi-pill svg {
+  color: var(--red-bright);
+  flex-shrink: 0;
+}
+.store-kpi-upi {
+  border-color: var(--line-red);
+}
+.store-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.store-view-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.store-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--soft-white);
+  font: 700 13px var(--font-display);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.store-tab-btn.active {
+  background: rgba(var(--accent-rgb), 0.22);
+  border-color: var(--red-bright);
+  color: var(--white);
+}
+.store-search-box {
+  flex: 1;
+  min-width: 210px;
+  max-width: 340px;
+}
+.store-category-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.store-cat-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--soft-white);
+  font: 700 12px var(--font-display);
+  letter-spacing: 0.3px;
+  cursor: pointer;
+}
+.store-cat-pill.active {
+  background: var(--red);
+  border-color: var(--red-bright);
+  color: #ffffff;
+}
+.store-product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+.store-product-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.store-product-card.is-muted {
+  opacity: 0.78;
+}
+.store-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.store-size-chip {
+  font: 700 11px var(--font-display);
+  letter-spacing: 0.3px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--soft-white);
+}
+.store-product-name {
+  margin: 0;
+  font: 700 19px/1.15 var(--font-display);
+  letter-spacing: 0.4px;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+.store-product-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  flex: 1;
+}
+.store-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.store-price {
+  font: 800 24px/1 var(--font-display);
+  color: var(--white);
+}
+.store-card-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.store-checkout-summary {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.store-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.store-qty-stepper button {
+  min-width: 34px;
+  padding: 6px 10px;
+}
+.store-orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.store-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.store-order-info {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.store-order-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.store-order-sub {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--soft-white);
+}
+.store-order-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .store-product-grid {
+    grid-template-columns: 1fr;
+  }
+  .store-search-box {
+    max-width: none;
+    width: 100%;
+  }
+  .upi-payment-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .upi-details-col {
+    min-width: 0;
+  }
+  .upi-app-launch-btn {
+    width: 100%;
+  }
+}

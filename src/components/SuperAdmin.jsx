@@ -44,6 +44,9 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
     freeClientLimit: 20,
     planName: 'Owner Unlimited Pro',
     paymentInstructions: '',
+    upiId: '',
+    upiNumber: '',
+    payeeName: '',
     autoApprove: false,
   });
 
@@ -81,6 +84,9 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
         freeClientLimit: Number(os.freeClientLimit || 20),
         planName: os.planName || 'Owner Unlimited Pro',
         paymentInstructions: os.paymentInstructions || '',
+        upiId: os.upiId || '',
+        upiNumber: os.upiNumber || '',
+        payeeName: os.payeeName || '',
         autoApprove: Boolean(os.autoApprove),
       });
     } catch (err) {
@@ -135,6 +141,9 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
           freeClientLimit: Number(subDraft.freeClientLimit || 20),
           planName: subDraft.planName,
           paymentInstructions: subDraft.paymentInstructions,
+          upiId: subDraft.upiId,
+          upiNumber: subDraft.upiNumber,
+          payeeName: subDraft.payeeName,
           autoApprove: Boolean(subDraft.autoApprove),
         }),
       });
@@ -511,12 +520,36 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
             {cfgDraft.ownerSubscription?.requestStatus === 'pending' && (
               <div className="sa-vault-banner" style={{ marginBottom: 14 }}>
                 <Crown size={18} />
-                <div>
+                <div style={{ flex: 1 }}>
                   <b>Pending Owner Request ({cfgDraft.ownerSubscription.requestedByName || 'Owner'})</b>
-                  <small>
+                  <small style={{ display: 'block' }}>
                     Requested {fmtDate(cfgDraft.ownerSubscription.requestedAt)}
+                    {cfgDraft.ownerSubscription.requestedAmount !== null && cfgDraft.ownerSubscription.requestedAmount !== undefined
+                      ? ` · ₹${cfgDraft.ownerSubscription.requestedAmount}`
+                      : ''}
+                    {cfgDraft.ownerSubscription.requestedTransactionId
+                      ? ` · UPI UTR: ${cfgDraft.ownerSubscription.requestedTransactionId}`
+                      : ''}
                     {cfgDraft.ownerSubscription.requestedNote ? ` · Note: ${cfgDraft.ownerSubscription.requestedNote}` : ''}
                   </small>
+                </div>
+                <div className="row-actions" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    disabled={busy}
+                    onClick={() => updateOwnerSubscription('reject')}
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busy}
+                    onClick={() => updateOwnerSubscription('activate')}
+                  >
+                    <CheckCircle2 size={14} /> Approve &amp; Activate
+                  </button>
                 </div>
               </div>
             )}
@@ -566,12 +599,36 @@ export function SuperAdminPage({ token, currentUser, onNotify, onRefreshParent }
                   placeholder="Owner Unlimited Pro"
                 />
               </label>
+              <label className="field">
+                <span>Super Admin Payee Name</span>
+                <input
+                  value={subDraft.payeeName}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, payeeName: e.target.value }))}
+                  placeholder="e.g. RIT Gym Admin"
+                />
+              </label>
+              <label className="field">
+                <span>Super Admin UPI ID</span>
+                <input
+                  value={subDraft.upiId}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, upiId: e.target.value }))}
+                  placeholder="e.g. adminname@okicici or 9876543210@ybl"
+                />
+              </label>
+              <label className="field">
+                <span>Super Admin UPI / GPay / PhonePe Number</span>
+                <input
+                  value={subDraft.upiNumber}
+                  onChange={(e) => setSubDraft((p) => ({ ...p, upiNumber: e.target.value }))}
+                  placeholder="e.g. +91 98765 43210"
+                />
+              </label>
               <label className="field wide">
                 <span>Payment / UPI Instructions for Owner (optional)</span>
                 <input
                   value={subDraft.paymentInstructions}
                   onChange={(e) => setSubDraft((p) => ({ ...p, paymentInstructions: e.target.value }))}
-                  placeholder="e.g. Pay via UPI gymadmin@upi and enter transaction ref"
+                  placeholder="e.g. Pay via UPI QR or number and enter UTR / Transaction ID"
                 />
               </label>
               <label className="field wide" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

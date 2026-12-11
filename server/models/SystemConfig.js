@@ -31,6 +31,9 @@ const systemConfigSchema = new mongoose.Schema({
     amount: { type: Number, default: null },
     durationDays: { type: Number, default: 30 },
     paymentInstructions: { type: String, default: '', trim: true },
+    upiId: { type: String, default: '', trim: true },
+    upiNumber: { type: String, default: '', trim: true },
+    payeeName: { type: String, default: '', trim: true },
     autoApprove: { type: Boolean, default: false },
     active: { type: Boolean, default: false },
     activatedAt: { type: Date },
@@ -39,6 +42,14 @@ const systemConfigSchema = new mongoose.Schema({
     requestedAt: { type: Date },
     requestedByName: { type: String, default: '', trim: true },
     requestedNote: { type: String, default: '', trim: true },
+    requestedTransactionId: { type: String, default: '', trim: true },
+    requestedAmount: { type: Number, default: null },
+  },
+  storePayment: {
+    upiId: { type: String, default: '', trim: true },
+    upiNumber: { type: String, default: '', trim: true },
+    payeeName: { type: String, default: '', trim: true },
+    instructions: { type: String, default: '', trim: true },
   },
   attendancePrivacyHash: { type: String, default: '' },
   auditLogs: { type: [auditEntrySchema], default: [] },
@@ -73,6 +84,9 @@ export function getOwnerSubscriptionState(cfg) {
     amount,
     durationDays,
     paymentInstructions: sub.paymentInstructions || '',
+    upiId: sub.upiId || '',
+    upiNumber: sub.upiNumber || '',
+    payeeName: sub.payeeName || '',
     autoApprove: Boolean(sub.autoApprove),
     active,
     isExpired,
@@ -82,6 +96,27 @@ export function getOwnerSubscriptionState(cfg) {
     requestedAt: sub.requestedAt || null,
     requestedByName: sub.requestedByName || '',
     requestedNote: sub.requestedNote || '',
+    requestedTransactionId: sub.requestedTransactionId || '',
+    requestedAmount: sub.requestedAmount !== null && sub.requestedAmount !== undefined ? Number(sub.requestedAmount) : null,
+  };
+}
+
+export function getStorePaymentState(cfg) {
+  const store = cfg?.storePayment || {};
+  const sub = cfg?.ownerSubscription || {};
+  const upiId = (store.upiId || sub.upiId || '').trim();
+  const upiNumber = (store.upiNumber || sub.upiNumber || '').trim();
+  const payeeName = (store.payeeName || sub.payeeName || cfg?.gymName || 'RIT Gym Store').trim();
+  const instructions = (store.instructions || '').trim();
+  return {
+    upiId,
+    upiNumber,
+    payeeName,
+    instructions,
+    ownUpiId: (store.upiId || '').trim(),
+    ownUpiNumber: (store.upiNumber || '').trim(),
+    ownPayeeName: (store.payeeName || '').trim(),
+    usingSuperAdminFallback: Boolean(!store.upiId && !store.upiNumber && (sub.upiId || sub.upiNumber)),
   };
 }
 

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
-  Activity, AlertTriangle, ArrowUpRight, Bell, CalendarCheck, Check,
+  Activity, AlertTriangle, ArrowUpRight, Bell, CalendarCheck, Check, CheckCircle2,
   Clock3, Crown, Dumbbell, Edit3, Mail, MessageCircle, Phone, Plus, ShieldCheck, Trash2, Trophy, Users, Utensils,
 } from 'lucide-react';
+import UpiPaymentBox from './UpiPaymentBox.jsx';
 import {
   buildFollowUpDraft, buildWhatsAppUrl, dateDiff, DAYS, fmtDate, fmtTime, getStatusMeta,
   initials, isSameDay, openWhatsAppUrl, SPECIALTIES, toDateInput, WA_FOLLOWUP_STAGES, WORKOUT_STATUSES,
@@ -436,11 +437,17 @@ export function OwnerSubscriptionPage({ clientsCount = 0, subscription = {}, onR
   const pct = active ? 100 : Math.min(100, Math.round((clientsCount / freeLimit) * 100));
   const limitReached = !active && clientsCount >= freeLimit;
   const isPending = !active && subscription?.requestStatus === 'pending';
+  const hasUpiDetails = Boolean(subscription?.upiId || subscription?.upiNumber);
+  const [transactionId, setTransactionId] = useState('');
   const [note, setNote] = useState('');
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onRequestUpgrade?.(note.trim());
+    onRequestUpgrade?.({
+      transactionId: transactionId.trim(),
+      note: note.trim(),
+    });
+    setTransactionId('');
     setNote('');
   };
 
@@ -499,24 +506,47 @@ export function OwnerSubscriptionPage({ clientsCount = 0, subscription = {}, onR
           </div>
         </div>
 
-        {subscription?.paymentInstructions && (
-          <div className="sa-vault-banner" style={{ marginBottom: 14 }}>
-            <ShieldCheck size={18} />
+        {!active && (
+          <UpiPaymentBox
+            upiId={subscription?.upiId || ''}
+            upiNumber={subscription?.upiNumber || ''}
+            payeeName={subscription?.payeeName || 'Super Admin'}
+            amount={hasAmount ? amount : null}
+            instructions={subscription?.paymentInstructions || ''}
+            transactionNote={`Owner Pro (${subscription?.planName || 'Unlimited'})`}
+            title="Pay Super Admin via UPI"
+            accentBadge="UPI SUBSCRIPTION PAY"
+          />
+        )}
+
+        {isPending && subscription?.requestedTransactionId && (
+          <div className="sa-vault-banner" style={{ marginTop: 12, marginBottom: 14 }}>
+            <CheckCircle2 size={18} />
             <div>
-              <b>Payment Instructions</b>
-              <small>{subscription.paymentInstructions}</small>
+              <b>Submitted UTR / Transaction ID: {subscription.requestedTransactionId}</b>
+              <small>Awaiting Super Admin verification &amp; activation.</small>
             </div>
           </div>
         )}
 
         {!active && (
-          <form className="form-grid" onSubmit={handleSubmit}>
-            <label className="field wide">
-              <span>Payment Reference / Request Note (optional)</span>
+          <form className="form-grid" style={{ marginTop: 14 }} onSubmit={handleSubmit}>
+            <label className="field">
+              <span>UPI Transaction ID / UTR {hasUpiDetails && !subscription?.autoApprove ? '*' : '(optional)'}</span>
+              <input
+                value={transactionId}
+                onChange={(e) => setTransactionId(e.target.value)}
+                required={hasUpiDetails && !subscription?.autoApprove}
+                minLength={hasUpiDetails && !subscription?.autoApprove ? 4 : undefined}
+                placeholder="Enter 12-digit UTR / UPI Ref ID after paying"
+              />
+            </label>
+            <label className="field">
+              <span>Upgrade Note (optional)</span>
               <input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. UPI Ref / Transaction ID or upgrade note for Super Admin"
+                placeholder="Optional note for Super Admin"
               />
             </label>
             <div className="form-actions">
@@ -527,8 +557,8 @@ export function OwnerSubscriptionPage({ clientsCount = 0, subscription = {}, onR
                   : subscription?.autoApprove
                     ? `Activate ${hasAmount ? `(₹${amount})` : 'Pro Access'}`
                     : isPending
-                      ? 'Resend Upgrade Request'
-                      : `Request Subscription Upgrade${hasAmount ? ` · ₹${amount}` : ''}`}
+                      ? 'Resend UPI Proof & Request'
+                      : `Submit UPI Payment & Request${hasAmount ? ` · ₹${amount}` : ''}`}
               </button>
             </div>
           </form>

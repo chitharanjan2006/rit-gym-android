@@ -196,6 +196,9 @@ router.patch('/owner-subscription', async (req, res) => {
       freeClientLimit,
       planName,
       paymentInstructions,
+      upiId,
+      upiNumber,
+      payeeName,
       autoApprove,
     } = req.body || {};
 
@@ -235,6 +238,15 @@ router.patch('/owner-subscription', async (req, res) => {
     if (paymentInstructions !== undefined) {
       nextSub.paymentInstructions = String(paymentInstructions).trim();
     }
+    if (upiId !== undefined) {
+      nextSub.upiId = String(upiId).trim();
+    }
+    if (upiNumber !== undefined) {
+      nextSub.upiNumber = String(upiNumber).trim();
+    }
+    if (payeeName !== undefined) {
+      nextSub.payeeName = String(payeeName).trim();
+    }
     if (autoApprove !== undefined) {
       nextSub.autoApprove = Boolean(autoApprove);
     }
@@ -246,11 +258,13 @@ router.patch('/owner-subscription', async (req, res) => {
       nextSub.activatedAt = now;
       nextSub.expiresAt = new Date(now.getTime() + nextSub.durationDays * 86400000);
       nextSub.requestStatus = 'approved';
-      logDetails = `Activated owner subscription (${nextSub.planName} · ${nextSub.durationDays} days)`;
+      logDetails = `Activated owner subscription (${nextSub.planName} · ${nextSub.durationDays} days${nextSub.requestedTransactionId ? ` · UTR ${nextSub.requestedTransactionId}` : ''})`;
     } else if (action === 'revoke') {
       nextSub.active = false;
       nextSub.expiresAt = null;
       nextSub.requestStatus = 'none';
+      nextSub.requestedTransactionId = '';
+      nextSub.requestedAmount = null;
       logDetails = `Revoked owner subscription back to ${nextSub.freeClientLimit}-client free limit`;
     } else if (action === 'reject') {
       nextSub.active = false;
