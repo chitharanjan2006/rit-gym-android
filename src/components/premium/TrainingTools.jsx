@@ -6,23 +6,26 @@ import {
 import { apiRequest } from '../../api';
 import { fmtDate, fmtTime } from '../../utils';
 import { PanelHeader } from '../Shared';
+import muscleFrontImg from '../../assets/muscle-man-front.jpg';
+import muscleBackImg from '../../assets/muscle-man-back.jpg';
 
 const MUSCLE_GROUPS = {
   front: [
-    { id: 'shoulders', name: 'Shoulders', exercises: ['Overhead Dumbbell Press', 'Lateral Raises', 'Front Raises'], reps: '3 sets × 12 reps', tip: 'Keep your core tight and avoid shrugging.' },
-    { id: 'chest', name: 'Chest', exercises: ['Bench Press', 'Incline Dumbbell Press', 'Push-Ups'], reps: '3 sets × 10–12 reps', tip: 'Lower slowly and squeeze at the top.' },
-    { id: 'biceps', name: 'Biceps', exercises: ['Dumbbell Curls', 'Hammer Curls', 'EZ-Bar Curls'], reps: '3 sets × 12 reps', tip: 'Keep elbows pinned by your sides.' },
-    { id: 'abs', name: 'Abs & Core', exercises: ['Plank Hold', 'Hanging Leg Raises', 'Bicycle Crunches'], reps: '3 sets × 30–45 sec', tip: 'Breathe steadily and brace your stomach.' },
-    { id: 'forearms', name: 'Forearms', exercises: ['Wrist Curls', 'Farmer Walk', 'Reverse Curls'], reps: '3 sets × 15 reps', tip: 'Control the wrist movement slowly.' },
-    { id: 'quads', name: 'Quads', exercises: ['Barbell Squats', 'Leg Press', 'Walking Lunges'], reps: '4 sets × 10–12 reps', tip: 'Push through mid-foot and keep knees aligned.' },
-    { id: 'calves', name: 'Calves', exercises: ['Standing Calf Raises', 'Seated Calf Raises', 'Jump Rope'], reps: '3 sets × 15–20 reps', tip: 'Pause 1 second at the top of each rep.' },
+    { id: 'shoulders', name: 'Shoulders', spot: [85, 134], exercises: ['Overhead Dumbbell Press', 'Lateral Raises', 'Front Raises'], reps: '3 sets × 12 reps', tip: 'Keep your core tight and avoid shrugging.' },
+    { id: 'chest', name: 'Chest', spot: [115, 149], exercises: ['Bench Press', 'Incline Dumbbell Press', 'Push-Ups'], reps: '3 sets × 10–12 reps', tip: 'Lower slowly and squeeze at the top.' },
+    { id: 'biceps', name: 'Biceps', spot: [72, 173], exercises: ['Dumbbell Curls', 'Hammer Curls', 'EZ-Bar Curls'], reps: '3 sets × 12 reps', tip: 'Keep elbows pinned by your sides.' },
+    { id: 'abs', name: 'Abs & Core', spot: [135, 198], exercises: ['Plank Hold', 'Hanging Leg Raises', 'Bicycle Crunches'], reps: '3 sets × 30–45 sec', tip: 'Breathe steadily and brace your stomach.' },
+    { id: 'forearms', name: 'Forearms', spot: [55, 222], exercises: ['Wrist Curls', 'Farmer Walk', 'Reverse Curls'], reps: '3 sets × 15 reps', tip: 'Control the wrist movement slowly.' },
+    { id: 'quads', name: 'Quads', spot: [108, 306], exercises: ['Barbell Squats', 'Leg Press', 'Walking Lunges'], reps: '4 sets × 10–12 reps', tip: 'Push through mid-foot and keep knees aligned.' },
+    { id: 'calves', name: 'Calves', spot: [102, 390], exercises: ['Standing Calf Raises', 'Seated Calf Raises', 'Jump Rope'], reps: '3 sets × 15–20 reps', tip: 'Pause 1 second at the top of each rep.' },
   ],
   back: [
-    { id: 'traps', name: 'Upper Back & Traps', exercises: ['Barbell Shrugs', 'Face Pulls', 'Seated Rows'], reps: '3 sets × 12 reps', tip: 'Pull shoulder blades back and down.' },
-    { id: 'lats', name: 'Lats', exercises: ['Lat Pulldowns', 'Pull-Ups', 'Single-Arm Dumbbell Row'], reps: '3 sets × 10–12 reps', tip: 'Pull with your elbows rather than your hands.' },
-    { id: 'triceps', name: 'Triceps', exercises: ['Rope Pushdowns', 'Overhead Extension', 'Bench Dips'], reps: '3 sets × 12 reps', tip: 'Lock out cleanly without flaring elbows.' },
-    { id: 'glutes', name: 'Glutes', exercises: ['Hip Thrusts', 'Bulgarian Split Squats', 'Glute Bridges'], reps: '3 sets × 12 reps', tip: 'Pause and squeeze at the top.' },
-    { id: 'hamstrings', name: 'Hamstrings', exercises: ['Romanian Deadlifts', 'Seated Leg Curls', 'Good Mornings'], reps: '3 sets × 10–12 reps', tip: 'Hinge at the hips with a flat back.' },
+    { id: 'traps', name: 'Upper Back & Traps', spot: [135, 125], exercises: ['Barbell Shrugs', 'Face Pulls', 'Seated Rows'], reps: '3 sets × 12 reps', tip: 'Pull shoulder blades back and down.' },
+    { id: 'lats', name: 'Lats', spot: [110, 170], exercises: ['Lat Pulldowns', 'Pull-Ups', 'Single-Arm Dumbbell Row'], reps: '3 sets × 10–12 reps', tip: 'Pull with your elbows rather than your hands.' },
+    { id: 'triceps', name: 'Triceps', spot: [74, 170], exercises: ['Rope Pushdowns', 'Overhead Extension', 'Bench Dips'], reps: '3 sets × 12 reps', tip: 'Lock out cleanly without flaring elbows.' },
+    { id: 'glutes', name: 'Glutes', spot: [113, 252], exercises: ['Hip Thrusts', 'Bulgarian Split Squats', 'Glute Bridges'], reps: '3 sets × 12 reps', tip: 'Pause and squeeze at the top.' },
+    { id: 'hamstrings', name: 'Hamstrings', spot: [106, 312], exercises: ['Romanian Deadlifts', 'Seated Leg Curls', 'Good Mornings'], reps: '3 sets × 10–12 reps', tip: 'Hinge at the hips with a flat back.' },
+    { id: 'calves', name: 'Calves', spot: [101, 386], exercises: ['Standing Calf Raises', 'Seated Calf Raises', 'Jump Rope'], reps: '3 sets × 15–20 reps', tip: 'Pause 1 second at the top of each rep.' },
   ],
 };
 
@@ -80,10 +83,13 @@ export function MuscleMapExplorerFeature({ token, onNotify }) {
   };
 
   const fillColor = (id) => {
-    if (id === selectedId) return '#F04452';
-    if (focuses.some((f) => f.muscleId === id)) return 'rgba(240, 68, 82, 0.45)';
-    return 'rgba(255, 255, 255, 0.16)';
+    if (id === selectedId) return 'rgba(var(--accent-rgb), 0.56)';
+    if (focuses.some((f) => f.muscleId === id)) return 'rgba(var(--accent-rgb), 0.28)';
+    return 'rgba(255, 255, 255, 0.04)';
   };
+
+  const activeSideMuscles = MUSCLE_GROUPS[side] || MUSCLE_GROUPS.front;
+  const activeSpot = activeSideMuscles.find((m) => m.id === selectedId)?.spot;
 
   const relatedWorkouts = workouts.filter((w) =>
     `${w.title} ${w.details}`.toLowerCase().includes(activeMuscle.name.split(' ')[0].toLowerCase())
@@ -94,281 +100,195 @@ export function MuscleMapExplorerFeature({ token, onNotify }) {
       <div className="panel-header">
         <div>
           <h3>Muscle Map Explorer</h3>
-          <p>Tap any muscle group to explore exercises and save your training focus</p>
+          <p>Tap any muscle on the athlete to inspect exercises and save focus</p>
         </div>
         <div className="row-actions">
           <button className={side === 'front' ? 'btn-primary small' : 'btn-outline small'} onClick={() => { setSide('front'); setSelectedId('chest'); }} type="button">
-            Front
+            Front View
           </button>
           <button className={side === 'back' ? 'btn-primary small' : 'btn-outline small'} onClick={() => { setSide('back'); setSelectedId('lats'); }} type="button">
-            Back
+            Back View
           </button>
         </div>
       </div>
 
       <div className="muscle-explorer-grid">
         <div className="muscle-svg-box">
-          <svg viewBox="0 0 240 420" className="muscle-svg" role="img" aria-label="Realistic muscular male anatomy map">
-            <defs>
-              <linearGradient id="bodyBaseGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#35363f" />
-                <stop offset="50%" stopColor="#26272e" />
-                <stop offset="100%" stopColor="#1b1c22" />
-              </linearGradient>
-              <filter id="muscleGlow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#F04452" floodOpacity="0.65" />
-              </filter>
-            </defs>
-
-            {/* Full Athletic Male Silhouette */}
-            <path
-              d="M120 14
-                 C108 14 101 23 102 36 C103 46 108 53 111 56
-                 L108 66 C94 69 78 72 64 81 C51 89 45 103 42 124
-                 L36 164 L27 204 C24 214 23 226 27 234 C31 238 37 234 38 224
-                 L43 206 L53 166 L61 128 C64 140 69 162 71 182
-                 L68 206 C62 224 61 258 67 294 L72 346 L70 388 L64 404 C62 409 74 411 82 408
-                 L87 390 L93 344 L98 292 L106 236 L116 218 L124 218 L134 236
-                 L142 292 L147 344 L153 390 L158 408 C166 411 178 409 176 404
-                 L170 388 L168 346 L173 294 C179 258 178 224 172 206
-                 L169 182 C171 162 176 140 179 128 L187 166 L197 206 L202 224
-                 C203 234 209 238 213 234 C217 226 216 214 213 204
-                 L204 164 L198 124 C195 103 189 89 176 81 C162 72 146 69 132 66
-                 L129 56 C132 53 137 46 138 36 C139 23 132 14 120 14 Z"
-              fill="url(#bodyBaseGrad)"
-              stroke="rgba(255,255,255,0.2)"
-              strokeWidth="1.3"
+          <div className="muscle-figure-stage" key={side}>
+            <img
+              src={side === 'front' ? muscleFrontImg : muscleBackImg}
+              alt={side === 'front' ? 'Front view muscular gym athlete' : 'Back view muscular gym athlete'}
+              className="muscle-photo"
+              draggable={false}
             />
-            {/* Jaw / Facial / Neck Definition */}
-            <path
-              d="M108 55 Q120 62 132 55 M106 67 Q120 75 134 67"
-              fill="none"
-              stroke="rgba(255,255,255,0.16)"
-              strokeWidth="1"
-            />
+            <div className="muscle-scan-beam" aria-hidden="true" />
+            <div className="muscle-stage-hud">
+              <span>{side === 'front' ? 'FRONT' : 'BACK'}</span>
+              <b>{activeMuscle.name}</b>
+            </div>
 
-            {side === 'front' ? (
-              <>
-                {/* Shoulders (Deltoid Caps) */}
-                <g
-                  onClick={() => setSelectedId('shoulders')}
-                  className={`muscle-part ${selectedId === 'shoulders' ? 'active' : ''}`}
-                  filter={selectedId === 'shoulders' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M78 73 C63 75 51 84 47 98 C45 107 49 116 58 117 C65 110 72 98 78 86 Z"
-                    fill={fillColor('shoulders')}
-                  />
-                  <path
-                    d="M162 73 C177 75 189 84 193 98 C195 107 191 116 182 117 C175 110 168 98 162 86 Z"
-                    fill={fillColor('shoulders')}
-                  />
-                </g>
+            <svg viewBox="0 0 270 480" className="muscle-overlay-svg" role="img" aria-label="Interactive real athlete muscle map">
+              <defs>
+                <filter id="muscleGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="3.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
 
-                {/* Chest (Sculpted Pectorals) */}
-                <g
-                  onClick={() => setSelectedId('chest')}
-                  className={`muscle-part ${selectedId === 'chest' ? 'active' : ''}`}
-                  filter={selectedId === 'chest' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M80 76 C92 75 107 79 118 87 L118 114 C104 118 86 116 76 105 C73 96 75 84 80 76 Z"
-                    fill={fillColor('chest')}
-                  />
-                  <path
-                    d="M160 76 C148 75 133 79 122 87 L122 114 C136 118 154 116 164 105 C167 96 165 84 160 76 Z"
-                    fill={fillColor('chest')}
-                  />
-                </g>
+              {side === 'front' ? (
+                <>
+                  {/* Shoulders (Deltoid Caps) */}
+                  <g
+                    onClick={() => setSelectedId('shoulders')}
+                    className={`muscle-part ${selectedId === 'shoulders' ? 'active' : ''}`}
+                    filter={selectedId === 'shoulders' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M98 118 C82 120 73 132 74 148 C81 153 91 148 97 137 Z" fill={fillColor('shoulders')} />
+                    <path d="M172 118 C188 120 197 132 196 148 C189 153 179 148 173 137 Z" fill={fillColor('shoulders')} />
+                  </g>
 
-                {/* Biceps (Arm Peaks) */}
-                <g
-                  onClick={() => setSelectedId('biceps')}
-                  className={`muscle-part ${selectedId === 'biceps' ? 'active' : ''}`}
-                  filter={selectedId === 'biceps' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M47 118 C43 130 42 146 46 158 L57 156 C62 144 63 130 60 119 Z"
-                    fill={fillColor('biceps')}
-                  />
-                  <path
-                    d="M193 118 C197 130 198 146 194 158 L183 156 C178 144 177 130 180 119 Z"
-                    fill={fillColor('biceps')}
-                  />
-                </g>
+                  {/* Chest (Pectorals) */}
+                  <g
+                    onClick={() => setSelectedId('chest')}
+                    className={`muscle-part ${selectedId === 'chest' ? 'active' : ''}`}
+                    filter={selectedId === 'chest' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M96 130 C110 128 126 132 133 141 L133 168 C118 171 98 167 92 155 C90 144 92 135 96 130 Z" fill={fillColor('chest')} />
+                    <path d="M174 130 C160 128 144 132 137 141 L137 168 C152 171 172 167 178 155 C180 144 178 135 174 130 Z" fill={fillColor('chest')} />
+                  </g>
 
-                {/* Forearms */}
-                <g
-                  onClick={() => setSelectedId('forearms')}
-                  className={`muscle-part ${selectedId === 'forearms' ? 'active' : ''}`}
-                  filter={selectedId === 'forearms' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M44 162 C38 176 34 192 31 206 L39 208 C45 194 51 178 55 162 Z"
-                    fill={fillColor('forearms')}
-                  />
-                  <path
-                    d="M196 162 C202 176 206 192 209 206 L201 208 C195 194 189 178 185 162 Z"
-                    fill={fillColor('forearms')}
-                  />
-                </g>
+                  {/* Biceps */}
+                  <g
+                    onClick={() => setSelectedId('biceps')}
+                    className={`muscle-part ${selectedId === 'biceps' ? 'active' : ''}`}
+                    filter={selectedId === 'biceps' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M75 150 C67 163 62 178 61 193 L72 195 C79 182 84 166 86 151 Z" fill={fillColor('biceps')} />
+                    <path d="M195 150 C203 163 208 178 209 193 L198 195 C191 182 186 166 184 151 Z" fill={fillColor('biceps')} />
+                  </g>
 
-                {/* Abs & Core (6-Pack + Oblique Lines) */}
-                <g
-                  onClick={() => setSelectedId('abs')}
-                  className={`muscle-part ${selectedId === 'abs' ? 'active' : ''}`}
-                  filter={selectedId === 'abs' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <rect x="97" y="121" width="20" height="14" rx="4" fill={fillColor('abs')} />
-                  <rect x="123" y="121" width="20" height="14" rx="4" fill={fillColor('abs')} />
-                  <rect x="97" y="138" width="20" height="14" rx="4" fill={fillColor('abs')} />
-                  <rect x="123" y="138" width="20" height="14" rx="4" fill={fillColor('abs')} />
-                  <rect x="98" y="155" width="19" height="15" rx="5" fill={fillColor('abs')} />
-                  <rect x="123" y="155" width="19" height="15" rx="5" fill={fillColor('abs')} />
-                  <path d="M99 173 L117 173 L117 192 L106 188 Z" fill={fillColor('abs')} />
-                  <path d="M141 173 L123 173 L123 192 L134 188 Z" fill={fillColor('abs')} />
-                  <path d="M77 125 C77 148 80 170 86 186 L93 182 C90 164 89 144 91 124 Z" fill={fillColor('abs')} opacity="0.78" />
-                  <path d="M163 125 C163 148 160 170 154 186 L147 182 C150 164 151 144 149 124 Z" fill={fillColor('abs')} opacity="0.78" />
-                </g>
+                  {/* Forearms */}
+                  <g
+                    onClick={() => setSelectedId('forearms')}
+                    className={`muscle-part ${selectedId === 'forearms' ? 'active' : ''}`}
+                    filter={selectedId === 'forearms' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M60 197 C51 212 45 227 40 243 L49 246 C57 231 65 215 70 199 Z" fill={fillColor('forearms')} />
+                    <path d="M210 197 C219 212 225 227 230 243 L221 246 C213 231 205 215 200 199 Z" fill={fillColor('forearms')} />
+                  </g>
 
-                {/* Quads (Outer Sweep + Teardrop) */}
-                <g
-                  onClick={() => setSelectedId('quads')}
-                  className={`muscle-part ${selectedId === 'quads' ? 'active' : ''}`}
-                  filter={selectedId === 'quads' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M72 208 C65 232 65 266 74 294 L94 294 C101 272 104 240 100 212 Z"
-                    fill={fillColor('quads')}
-                  />
-                  <path
-                    d="M168 208 C175 232 175 266 166 294 L146 294 C139 272 136 240 140 212 Z"
-                    fill={fillColor('quads')}
-                  />
-                </g>
+                  {/* Abs & Core */}
+                  <g
+                    onClick={() => setSelectedId('abs')}
+                    className={`muscle-part ${selectedId === 'abs' ? 'active' : ''}`}
+                    filter={selectedId === 'abs' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <rect x="115" y="172" width="18" height="14" rx="4" fill={fillColor('abs')} />
+                    <rect x="137" y="172" width="18" height="14" rx="4" fill={fillColor('abs')} />
+                    <rect x="115" y="188" width="18" height="14" rx="4" fill={fillColor('abs')} />
+                    <rect x="137" y="188" width="18" height="14" rx="4" fill={fillColor('abs')} />
+                    <rect x="116" y="204" width="17" height="15" rx="4" fill={fillColor('abs')} />
+                    <rect x="137" y="204" width="17" height="15" rx="4" fill={fillColor('abs')} />
+                    <path d="M100 174 C101 193 104 210 110 223 L115 219 C112 204 111 189 112 173 Z" fill={fillColor('abs')} opacity="0.82" />
+                    <path d="M170 174 C169 193 166 210 160 223 L155 219 C158 204 159 189 158 173 Z" fill={fillColor('abs')} opacity="0.82" />
+                  </g>
 
-                {/* Calves (Front Tibialis / Inner Calf) */}
-                <g
-                  onClick={() => setSelectedId('calves')}
-                  className={`muscle-part ${selectedId === 'calves' ? 'active' : ''}`}
-                  filter={selectedId === 'calves' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M73 314 C69 332 70 352 75 376 L87 376 C92 354 94 334 90 314 Z"
-                    fill={fillColor('calves')}
-                  />
-                  <path
-                    d="M167 314 C171 332 170 352 165 376 L153 376 C148 354 146 334 150 314 Z"
-                    fill={fillColor('calves')}
-                  />
-                </g>
-              </>
-            ) : (
-              <>
-                {/* Upper Back & Traps + Rear Delts */}
-                <g
-                  onClick={() => setSelectedId('traps')}
-                  className={`muscle-part ${selectedId === 'traps' ? 'active' : ''}`}
-                  filter={selectedId === 'traps' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M108 62 L120 58 L132 62 L158 78 C154 92 140 106 120 116 C100 106 86 92 82 78 Z"
-                    fill={fillColor('traps')}
-                  />
-                  <path
-                    d="M77 75 C62 78 51 86 48 99 L63 110 C70 100 76 89 80 80 Z"
-                    fill={fillColor('traps')}
-                    opacity="0.85"
-                  />
-                  <path
-                    d="M163 75 C178 78 189 86 192 99 L177 110 C170 100 164 89 160 80 Z"
-                    fill={fillColor('traps')}
-                    opacity="0.85"
-                  />
-                </g>
+                  {/* Quads */}
+                  <g
+                    onClick={() => setSelectedId('quads')}
+                    className={`muscle-part ${selectedId === 'quads' ? 'active' : ''}`}
+                    filter={selectedId === 'quads' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M96 270 C90 296 93 324 103 340 L121 338 C126 318 125 292 119 270 Z" fill={fillColor('quads')} />
+                    <path d="M174 270 C180 296 177 324 167 340 L149 338 C144 318 145 292 151 270 Z" fill={fillColor('quads')} />
+                  </g>
 
-                {/* Lats (Wide V-Taper Wings) */}
-                <g
-                  onClick={() => setSelectedId('lats')}
-                  className={`muscle-part ${selectedId === 'lats' ? 'active' : ''}`}
-                  filter={selectedId === 'lats' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M74 104 C88 106 105 112 118 122 L118 168 L90 164 C78 146 72 126 74 104 Z"
-                    fill={fillColor('lats')}
-                  />
-                  <path
-                    d="M166 104 C152 106 135 112 122 122 L122 168 L150 164 C162 146 168 126 166 104 Z"
-                    fill={fillColor('lats')}
-                  />
-                </g>
+                  {/* Calves */}
+                  <g
+                    onClick={() => setSelectedId('calves')}
+                    className={`muscle-part ${selectedId === 'calves' ? 'active' : ''}`}
+                    filter={selectedId === 'calves' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M95 358 C88 378 90 400 97 420 L108 420 C114 400 116 378 112 358 Z" fill={fillColor('calves')} />
+                    <path d="M175 358 C182 378 180 400 173 420 L162 420 C156 400 154 378 158 358 Z" fill={fillColor('calves')} />
+                  </g>
+                </>
+              ) : (
+                <>
+                  {/* Upper Back & Traps */}
+                  <g
+                    onClick={() => setSelectedId('traps')}
+                    className={`muscle-part ${selectedId === 'traps' ? 'active' : ''}`}
+                    filter={selectedId === 'traps' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M121 102 L135 96 L149 102 L176 122 C167 137 152 148 135 154 C118 148 103 137 94 122 Z" fill={fillColor('traps')} />
+                    <path d="M94 118 C80 120 71 130 70 144 L86 151 C91 140 96 130 98 122 Z" fill={fillColor('traps')} opacity="0.88" />
+                    <path d="M176 118 C190 120 199 130 200 144 L184 151 C179 140 174 130 172 122 Z" fill={fillColor('traps')} opacity="0.88" />
+                  </g>
 
-                {/* Triceps (Horseshoe Back of Arms) */}
-                <g
-                  onClick={() => setSelectedId('triceps')}
-                  className={`muscle-part ${selectedId === 'triceps' ? 'active' : ''}`}
-                  filter={selectedId === 'triceps' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M47 114 C42 129 42 145 46 159 L59 156 C63 142 63 127 59 114 Z"
-                    fill={fillColor('triceps')}
-                  />
-                  <path
-                    d="M193 114 C198 129 198 145 194 159 L181 156 C177 142 177 127 181 114 Z"
-                    fill={fillColor('triceps')}
-                  />
-                </g>
+                  {/* Lats */}
+                  <g
+                    onClick={() => setSelectedId('lats')}
+                    className={`muscle-part ${selectedId === 'lats' ? 'active' : ''}`}
+                    filter={selectedId === 'lats' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M88 144 C103 146 120 152 133 162 L133 204 L104 198 C93 182 87 162 88 144 Z" fill={fillColor('lats')} />
+                    <path d="M182 144 C167 146 150 152 137 162 L137 204 L166 198 C177 182 183 162 182 144 Z" fill={fillColor('lats')} />
+                  </g>
 
-                {/* Glutes */}
-                <g
-                  onClick={() => setSelectedId('glutes')}
-                  className={`muscle-part ${selectedId === 'glutes' ? 'active' : ''}`}
-                  filter={selectedId === 'glutes' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M75 174 L118 176 L118 214 C100 220 80 214 72 200 C70 190 71 181 75 174 Z"
-                    fill={fillColor('glutes')}
-                  />
-                  <path
-                    d="M165 174 L122 176 L122 214 C140 220 160 214 168 200 C170 190 169 181 165 174 Z"
-                    fill={fillColor('glutes')}
-                  />
-                </g>
+                  {/* Triceps */}
+                  <g
+                    onClick={() => setSelectedId('triceps')}
+                    className={`muscle-part ${selectedId === 'triceps' ? 'active' : ''}`}
+                    filter={selectedId === 'triceps' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M70 146 C64 162 63 178 65 194 L79 192 C83 176 84 160 81 147 Z" fill={fillColor('triceps')} />
+                    <path d="M200 146 C206 162 207 178 205 194 L191 192 C187 176 186 160 189 147 Z" fill={fillColor('triceps')} />
+                  </g>
 
-                {/* Hamstrings */}
-                <g
-                  onClick={() => setSelectedId('hamstrings')}
-                  className={`muscle-part ${selectedId === 'hamstrings' ? 'active' : ''}`}
-                  filter={selectedId === 'hamstrings' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M71 218 C67 244 68 272 75 294 L95 294 C101 272 103 244 100 220 Z"
-                    fill={fillColor('hamstrings')}
-                  />
-                  <path
-                    d="M169 218 C173 244 172 272 165 294 L145 294 C139 272 137 244 140 220 Z"
-                    fill={fillColor('hamstrings')}
-                  />
-                </g>
+                  {/* Glutes */}
+                  <g
+                    onClick={() => setSelectedId('glutes')}
+                    className={`muscle-part ${selectedId === 'glutes' ? 'active' : ''}`}
+                    filter={selectedId === 'glutes' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M95 228 L133 230 L133 274 C115 278 97 272 91 256 C89 245 91 236 95 228 Z" fill={fillColor('glutes')} />
+                    <path d="M175 228 L137 230 L137 274 C155 278 173 272 179 256 C181 245 179 236 175 228 Z" fill={fillColor('glutes')} />
+                  </g>
 
-                {/* Calves (Diamond Gastrocnemius) */}
-                <g
-                  onClick={() => setSelectedId('calves')}
-                  className={`muscle-part ${selectedId === 'calves' ? 'active' : ''}`}
-                  filter={selectedId === 'calves' ? 'url(#muscleGlow)' : undefined}
-                >
-                  <path
-                    d="M73 310 C67 328 69 348 76 368 L88 368 C94 348 95 328 90 310 Z"
-                    fill={fillColor('calves')}
-                  />
-                  <path
-                    d="M167 310 C173 328 171 348 164 368 L152 368 C146 348 145 328 150 310 Z"
-                    fill={fillColor('calves')}
-                  />
+                  {/* Hamstrings */}
+                  <g
+                    onClick={() => setSelectedId('hamstrings')}
+                    className={`muscle-part ${selectedId === 'hamstrings' ? 'active' : ''}`}
+                    filter={selectedId === 'hamstrings' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M93 282 C90 304 93 326 101 342 L119 342 C123 322 123 302 118 282 Z" fill={fillColor('hamstrings')} />
+                    <path d="M177 282 C180 304 177 326 169 342 L151 342 C147 322 147 302 152 282 Z" fill={fillColor('hamstrings')} />
+                  </g>
+
+                  {/* Calves */}
+                  <g
+                    onClick={() => setSelectedId('calves')}
+                    className={`muscle-part ${selectedId === 'calves' ? 'active' : ''}`}
+                    filter={selectedId === 'calves' ? 'url(#muscleGlow)' : undefined}
+                  >
+                    <path d="M94 358 C87 376 89 396 96 420 L107 420 C113 398 114 378 109 358 Z" fill={fillColor('calves')} />
+                    <path d="M176 358 C183 376 181 396 174 420 L163 420 C157 398 156 378 161 358 Z" fill={fillColor('calves')} />
+                  </g>
+                </>
+              )}
+
+              {activeSpot && (
+                <g className="muscle-hotspot-reticle" pointerEvents="none">
+                  <circle cx={activeSpot[0]} cy={activeSpot[1]} r="9" className="hotspot-ring" />
+                  <circle cx={activeSpot[0]} cy={activeSpot[1]} r="3.5" className="hotspot-dot" />
                 </g>
-              </>
-            )}
-          </svg>
+              )}
+            </svg>
+          </div>
           <div className="stamp-grid" style={{ marginTop: 10 }}>
             {MUSCLE_GROUPS[side].map((m) => (
               <button
@@ -384,13 +304,15 @@ export function MuscleMapExplorerFeature({ token, onNotify }) {
         </div>
 
         <div className="muscle-detail-pane">
-          <h4>{activeMuscle.name}</h4>
-          <p className="muscle-tip">{activeMuscle.tip}</p>
-          <div className="workout-detail-box">
-            <small>RECOMMENDED EXERCISES · {activeMuscle.reps}</small>
-            <ul className="workout-step-list">
-              {activeMuscle.exercises.map((ex) => <li key={ex}>{ex}</li>)}
-            </ul>
+          <div className="muscle-detail-anim" key={activeMuscle.id}>
+            <h4>{activeMuscle.name}</h4>
+            <p className="muscle-tip">{activeMuscle.tip}</p>
+            <div className="workout-detail-box">
+              <small>RECOMMENDED EXERCISES · {activeMuscle.reps}</small>
+              <ul className="workout-step-list">
+                {activeMuscle.exercises.map((ex) => <li key={ex}>{ex}</li>)}
+              </ul>
+            </div>
           </div>
 
           <form className="form-grid" onSubmit={saveFocus}>
