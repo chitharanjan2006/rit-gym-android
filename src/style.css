@@ -4118,6 +4118,14 @@ html {
 .store-icon-btn {
   padding: 8px 10px !important;
 }
+.store-product-media.is-static {
+  cursor: default;
+}
+.store-stock-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .store-modal-banner {
   border-radius: 12px;
   overflow: hidden;

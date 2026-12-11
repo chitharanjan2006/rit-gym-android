@@ -157,7 +157,7 @@ router.patch('/payment-settings', allow('owner', 'superadmin'), async (req, res)
   }
 });
 
-router.post('/orders', allow('client', 'trainer', 'owner', 'superadmin'), async (req, res) => {
+router.post('/orders', allow('client', 'trainer'), async (req, res) => {
   try {
     const { productId, quantity = 1, paymentMethod = 'upi', transactionId = '', note = '' } = req.body || {};
     const qty = Math.floor(Number(quantity));

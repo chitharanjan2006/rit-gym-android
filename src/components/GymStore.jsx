@@ -73,8 +73,10 @@ function compressProductPhoto(file) {
 }
 
 export function GymStorePage({ token, user, onNotify }) {
+  const isOwnerSide = user?.role === 'owner' || user?.role === 'superadmin';
+  const canBuy = user?.role === 'client' || user?.role === 'trainer';
   const canManage = ['owner', 'trainer', 'superadmin'].includes(user?.role);
-  const canConfigureUpi = ['owner', 'superadmin'].includes(user?.role);
+  const canConfigureUpi = isOwnerSide;
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -143,11 +145,32 @@ export function GymStorePage({ token, user, onNotify }) {
   const hasStoreUpi = Boolean(storePayment?.upiId || storePayment?.upiNumber);
 
   const openBuyModal = (product) => {
+    if (!canBuy) return;
     setBuyProduct(product);
     setOrderQty(1);
     setPaymentMethod(hasStoreUpi ? 'upi' : 'desk');
     setOrderUtr('');
     setOrderNote('');
+  };
+
+  const handleAdjustStock = async (product, delta) => {
+    const nextStock = Math.max(0, Number(product.stock || 0) + delta);
+    if (nextStock === Number(product.stock || 0)) return;
+    setBusy(true);
+    try {
+      const res = await apiRequest(`/store/products/${product._id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ stock: nextStock }),
+      });
+      if (res.product) {
+        setProducts((prev) => prev.map((p) => (p._id === product._id ? res.product : p)));
+      }
+      onNotify?.(`${product.name} stock updated to ${nextStock}`);
+    } catch (err) {
+      onNotify?.(err.message || 'Could not update stock');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handlePlaceOrder = async (e) => {
@@ -324,7 +347,12 @@ export function GymStorePage({ token, user, onNotify }) {
         <div className="store-title-block">
           <h2 className="store-hero-title">GYM STORE</h2>
           <p className="store-subtitle">
-            {inStockCount} in stock{hasStoreUpi ? ` · UPI: ${storePayment.upiId || storePayment.upiNumber}` : ' · Order nutrition & gear'}
+            {inStockCount} in stock
+            {isOwnerSide
+              ? ' · Add products, manage stock & fulfil orders'
+              : hasStoreUpi
+                ? ` · UPI: ${storePayment.upiId || storePayment.upiNumber}`
+                : ' · Order nutrition & gear'}
           </p>
         </div>
 
@@ -422,12 +450,12 @@ export function GymStorePage({ token, user, onNotify }) {
                     className={`panel store-product-card ${outOfStock ? 'is-muted' : ''}`}
                   >
                     <div
-                      className="store-product-media"
-                      onClick={() => !outOfStock && openBuyModal(product)}
-                      role={outOfStock ? undefined : 'button'}
-                      tabIndex={outOfStock ? undefined : 0}
+                      className={`store-product-media${canBuy ? '' : ' is-static'}`}
+                      onClick={() => canBuy && !outOfStock && openBuyModal(product)}
+                      role={canBuy && !outOfStock ? 'button' : undefined}
+                      tabIndex={canBuy && !outOfStock ? 0 : undefined}
                       onKeyDown={(e) => {
-                        if (!outOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                        if (canBuy && !outOfStock && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           openBuyModal(product);
                         }
@@ -469,14 +497,38 @@ export function GymStorePage({ token, user, onNotify }) {
                         </div>
 
                         <div className="store-card-actions">
-                          <button
-                            type="button"
-                            className="btn-primary store-buy-btn"
-                            disabled={busy || outOfStock}
-                            onClick={() => openBuyModal(product)}
-                          >
-                            {outOfStock ? 'Sold Out' : 'Buy'}
-                          </button>
+                          {canBuy && (
+                            <button
+                              type="button"
+                              className="btn-primary store-buy-btn"
+                              disabled={busy || outOfStock}
+                              onClick={() => openBuyModal(product)}
+                            >
+                              {outOfStock ? 'Sold Out' : 'Buy'}
+                            </button>
+                          )}
+                          {isOwnerSide && (
+                            <div className="store-stock-controls" aria-label={`Adjust stock for ${product.name}`}>
+                              <button
+                                type="button"
+                                className="btn-outline store-icon-btn"
+                                disabled={busy || stock <= 0}
+                                aria-label={`Decrease stock for ${product.name}`}
+                                onClick={() => handleAdjustStock(product, -1)}
+                              >
+                                -
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline store-icon-btn"
+                                disabled={busy}
+                                aria-label={`Increase stock for ${product.name}`}
+                                onClick={() => handleAdjustStock(product, 1)}
+                              >
+                                +
+                              </button>
+                            </div>
+                          )}
                           {canManage && (
                             <>
                               <button
@@ -583,7 +635,7 @@ export function GymStorePage({ token, user, onNotify }) {
         </div>
       )}
 
-      {buyProduct && (
+      {buyProduct && canBuy && (
         <Modal
           title={`Order ${buyProduct.name}`}
           close={() => setBuyProduct(null)}
