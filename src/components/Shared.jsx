@@ -1512,7 +1512,7 @@ export const ProfilePage = memo(function ProfilePage({ user, buildId, theme, onS
         <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
           <PanelHeader
             title="App Color Theme"
-            subtitle="Switch between 6 color themes including Daylight Light"
+            subtitle="Switch seamlessly across 5 solid color themes"
           />
           <ThemeSelector theme={theme} onSelectTheme={onSelectTheme} />
         </div>
