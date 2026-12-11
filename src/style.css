@@ -1388,8 +1388,11 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
 }
 .modal {
   width: min(560px, 100%);
+  max-width: 100%;
   max-height: 88vh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
   background: var(--modal-bg);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -1397,14 +1400,17 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: modalPop 0.28s var(--spring) both;
 }
-.modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.modal-header h3 { font: 700 18px var(--font-display); margin: 0; color: var(--white); }
+.modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.modal-header h3 { font: 700 18px var(--font-display); margin: 0; color: var(--white); min-width: 0; }
 .confirm-copy { color: var(--soft-white); font-size: 13px; line-height: 1.55; margin: 0 0 18px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.field { display: flex; flex-direction: column; gap: 6px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; width: 100%; min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
 .field span { font-size: 11px; color: var(--soft-white); font-weight: 600; }
 .field input, .field select, .field textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: var(--input-bg);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1416,7 +1422,7 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
 }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22); }
 .field textarea { min-height: 80px; resize: vertical; }
-.field.wide { grid-column: 1 / -1; }
+.field.wide { grid-column: 1 / -1; min-width: 0; max-width: 100%; }
 .form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 9px; margin-top: 6px; }
 
 .detail-view .detail-person { display: flex; align-items: center; gap: 13px; margin-bottom: 15px; }
@@ -1597,6 +1603,8 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 .diet-bulk-row {
   background: var(--panel2);
@@ -1604,8 +1612,11 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
   border-radius: 12px;
   padding: 12px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .diet-bulk-head {
   grid-column: 1 / -1;
@@ -1618,6 +1629,59 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
   font: 700 12px var(--font-display);
   color: var(--red-bright);
   letter-spacing: 0.5px;
+}
+.diet-form-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.diet-preset-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.diet-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diet-client-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diet-client-add-btn {
+  flex-shrink: 0;
+}
+.diet-details-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+.diet-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(var(--accent-rgb), 0.14);
+  border: 1px solid var(--line-red);
+  color: var(--soft-white);
+}
+.diet-meal-info {
+  flex: 1;
+  min-width: 0;
+}
+.diet-row-note {
+  color: var(--muted);
 }
 
 /* Encrypted Privacy Attendance Gate */
@@ -1680,10 +1744,93 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
 .att-privacy-bar b { font-size: 13px; color: var(--white); display: block; }
 .att-privacy-bar small { font-size: 11px; color: var(--muted); display: block; margin-top: 2px; }
 @media (max-width: 640px) {
-  .diet-bulk-row { grid-template-columns: 1fr; }
-  .diet-day-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
-  .diet-day-strip::-webkit-scrollbar { display: none; }
-  .diet-day-pill { flex: 0 0 auto; white-space: nowrap; }
+  .diet-toolbar { gap: 7px; margin-bottom: 12px; }
+  .diet-toolbar-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+  .diet-toolbar-actions button {
+    width: 100%;
+    justify-content: center;
+    padding: 9px 8px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  .diet-day-strip {
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+    margin-bottom: 12px;
+  }
+  .diet-day-pill {
+    flex: 0 1 auto;
+    padding: 5px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .diet-client-head {
+    padding: 9px 10px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .diet-client-toggle { gap: 8px; min-width: 0; }
+  .diet-client-title b { font-size: 13px; gap: 5px; flex-wrap: nowrap; }
+  .diet-client-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .diet-client-title small { font-size: 11px; }
+  .diet-client-add-btn { padding: 6px 9px; font-size: 11px; }
+  .diet-client-body { padding: 0 10px 8px; }
+  .diet-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 10px;
+    padding: 10px 0;
+  }
+  .diet-time-box {
+    min-width: 0;
+    flex-direction: row;
+    padding: 5px 8px;
+    gap: 4px;
+    font-size: 10.5px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .diet-meal-info b { font-size: 13px; line-height: 1.3; }
+  .diet-meal-info small { font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .diet-row > .row-actions,
+  .diet-row > .status-pill,
+  .diet-row > button {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 100%;
+  }
+  .diet-row > .row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .diet-row > .row-actions .status-pill {
+    margin-right: auto;
+  }
+  .diet-bulk-row {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+  .diet-bulk-row .field { gap: 4px; }
+  .diet-bulk-row .field input {
+    padding: 8px 9px;
+    font-size: 14px;
+    min-height: 38px;
+  }
+  .diet-preset-bar { gap: 5px; }
+  .diet-preset-bar .tpl-var-chip { padding: 4px 8px; font-size: 11px; }
+}
+@media (max-width: 340px) {
+  .diet-bulk-row { grid-template-columns: minmax(0, 1fr); }
 }
 .bottom-nav button.active svg { color: var(--red-bright); animation: tabPop 0.34s var(--spring) both; }
 .bottom-badge {
@@ -1895,7 +2042,7 @@ tbody tr:hover { background: rgba(var(--accent-rgb), 0.1); }
   .personal-stat > b { font-size: 24px; }
   .trainer-grid, .workout-grid, .plan-grid { grid-template-columns: 1fr; }
   .panel { padding: 14px; }
-  .form-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
   .field.wide, .form-actions { grid-column: 1; }
   .detail-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
   .trainer-profile { flex-direction: column; align-items: flex-start; }
@@ -3206,10 +3353,13 @@ html {
 
   .modal {
     width: 100%;
+    max-width: 100vw;
     max-height: 92dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
     border-radius: 22px 22px 0 0;
     border-bottom: 0;
-    padding: 18px 15px calc(20px + env(safe-area-inset-bottom));
+    padding: 18px 14px calc(20px + env(safe-area-inset-bottom));
     animation: sheetUp 0.24s var(--ease) both;
   }
 
@@ -3217,8 +3367,8 @@ html {
     position: sticky;
     top: -18px;
     background: var(--panel2);
-    margin: -18px -15px 14px;
-    padding: 15px 15px 12px;
+    margin: -18px -14px 14px;
+    padding: 15px 14px 12px;
     border-bottom: 1px solid var(--line);
     z-index: 2;
   }

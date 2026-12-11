@@ -296,7 +296,7 @@ export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) 
 
         <div className="field wide">
           <span>Select Day(s) · Monday to Sunday Timetable</span>
-          <div className="diet-day-strip" style={{ marginBottom: 0 }}>
+          <div className="diet-day-strip compact" style={{ marginBottom: 0 }}>
             {DIET_DAYS.map((day) => {
               const active = selectedDays.includes(day);
               return (
@@ -306,7 +306,7 @@ export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) 
                   className={`diet-day-pill ${active ? 'active' : ''}`}
                   onClick={() => toggleDay(day)}
                 >
-                  {day === 'Everyday' ? 'Everyday (Mon–Sun)' : day.slice(0, 3)}
+                  {day === 'Everyday' ? 'Everyday' : day.slice(0, 3)}
                 </button>
               );
             })}
@@ -314,9 +314,9 @@ export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) 
         </div>
 
         <div className="field wide">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div className="diet-form-list-head">
             <span>Meals List ({mealRows.length} meal{mealRows.length === 1 ? '' : 's'})</span>
-            <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <div className="diet-preset-bar">
               {MEAL_PRESETS.map((p) => (
                 <button
                   key={p.mealName}
@@ -328,7 +328,7 @@ export function DietFormModal({ initial, clients = [], onSave, onClose, busy }) 
                 </button>
               ))}
               <button type="button" className="btn-outline small" onClick={() => addRow()}>
-                <Plus size={13} /> Add meal row
+                <Plus size={13} /> Row
               </button>
             </div>
           </div>
@@ -501,11 +501,19 @@ export function DietPage({
         );
         let confirmedCount = 0;
         let dueCount = 0;
+        let totalCalories = 0;
+        const daySet = new Set();
         for (const m of meals) {
+          const cal = Number(m.calories);
+          if (Number.isFinite(cal) && cal > 0) totalCalories += cal;
+          daySet.add(m.dayOfWeek || 'Everyday');
           if (m.confirmedToday && doesDietApplyToday(m, nowMs)) confirmedCount += 1;
           else if (getMealTimerState(m.scheduledTime, m.confirmedToday, nowMs, m.dayOfWeek).status === 'due') dueCount += 1;
         }
-        return { ...group, meals, confirmedCount, dueCount };
+        const daySummary = daySet.has('Everyday')
+          ? 'Mon–Sun (Everyday)'
+          : [...daySet].map((d) => d.slice(0, 3)).join(', ');
+        return { ...group, meals, confirmedCount, dueCount, totalCalories, daySummary };
       })
       .sort((a, b) => a.clientName.localeCompare(b.clientName));
   }, [filteredDiets, isStaff, nowMs]);
@@ -531,12 +539,9 @@ export function DietPage({
   }, [diets, isStaff, selectedClientId, todayWeekday]);
 
   const forceExpandAll = Boolean(query.trim()) || selectedClientId !== 'All';
-  const isGroupExpanded = (group, idx) => {
+  const isGroupExpanded = (group) => {
     if (forceExpandAll) return true;
-    if (Object.prototype.hasOwnProperty.call(expandedClients, group.key)) {
-      return expandedClients[group.key];
-    }
-    return idx === 0;
+    return Boolean(expandedClients[group.key]);
   };
 
   const toggleGroup = (key, currentlyExpanded) => {
@@ -544,7 +549,7 @@ export function DietPage({
   };
 
   const areAllExpanded =
-    clientGroups.length > 0 && clientGroups.every((g, idx) => isGroupExpanded(g, idx));
+    clientGroups.length > 0 && clientGroups.every((g) => isGroupExpanded(g));
 
   const setAllGroupsExpanded = (expand) => {
     const next = {};
@@ -559,21 +564,21 @@ export function DietPage({
     return (
       <div className="diet-row" key={d._id}>
         <div className="diet-time-box">
-          <Utensils size={16} />
+          <Utensils size={14} />
           <b>{formatTime12(d.scheduledTime)}</b>
         </div>
-        <div className="mini-name" style={{ flex: 1 }}>
+        <div className="mini-name diet-meal-info">
           <b>
             {d.mealName}
             <span className="diet-day-tag">{dayTag}</span>
             {includeClientName && d.clientId?.name ? ` · ${d.clientId.name}` : ''}
           </b>
           <small>{d.foodItems}{d.calories ? ` · ${d.calories} kcal` : ''}</small>
-          {d.notes && <small>Note: {d.notes}</small>}
+          {d.notes && <small className="diet-row-note">Note: {d.notes}</small>}
         </div>
 
         {isStaff ? (
-          <div className="row-actions">
+          <div className="row-actions diet-row-actions">
             <span
               className={`status-pill ${
                 appliesToday && d.confirmedToday
@@ -625,11 +630,11 @@ export function DietPage({
       {!isStaff && <DietTimerBanner diets={diets} nowMs={nowMs} onConfirm={onConfirmMeal} busy={busy} />}
 
       {isStaff && (
-        <div className="toolbar">
+        <div className="toolbar diet-toolbar">
           <div className="search-box">
             <Search size={17} />
             <input
-              placeholder="Search diet meals, day or client name…"
+              placeholder="Search meals, day or client…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -648,12 +653,14 @@ export function DietPage({
               ))}
             </select>
           )}
-          <button className="btn-primary" onClick={() => onAddDiet?.()} type="button">
-            <Plus size={16} /> Add meal timetable
-          </button>
-          <button className="btn-outline" onClick={() => setShowConfirmationsModal(true)} type="button">
-            <CheckCircle2 size={16} /> Meal confirmations ({dietLogs.length})
-          </button>
+          <div className="diet-toolbar-actions">
+            <button className="btn-primary small" onClick={() => onAddDiet?.()} type="button">
+              <Plus size={15} /> Add timetable
+            </button>
+            <button className="btn-outline small" onClick={() => setShowConfirmationsModal(true)} type="button">
+              <CheckCircle2 size={15} /> Logs ({dietLogs.length})
+            </button>
+          </div>
         </div>
       )}
 
@@ -674,12 +681,12 @@ export function DietPage({
         <PanelHeader
           title={
             isStaff
-              ? `Monday–Sunday Timetable by Client (${clientGroups.length})`
+              ? `Client Diet Timetable (${clientGroups.length})`
               : `${selectedDay === 'Today' ? `${todayWeekday} Schedule` : selectedDay === 'All' ? 'Monday–Sunday Diet Timetable' : `${selectedDay} Diet Schedule`}`
           }
           subtitle={
             isStaff
-              ? 'Tap any client to expand or collapse their weekly meal schedule'
+              ? 'Tap any client name to view their diet details'
               : 'Tap confirm on today’s meal after eating to notify your trainer'
           }
           action={isStaff && clientGroups.length > 1 && !forceExpandAll ? (areAllExpanded ? 'Collapse all' : 'Expand all') : undefined}
@@ -688,8 +695,8 @@ export function DietPage({
 
         {isStaff ? (
           <div className="diet-client-list">
-            {clientGroups.map((group, idx) => {
-              const expanded = isGroupExpanded(group, idx);
+            {clientGroups.map((group) => {
+              const expanded = isGroupExpanded(group);
               return (
                 <div className={`diet-client-group ${expanded ? 'open' : ''}`} key={group.key}>
                   <div className="diet-client-head">
@@ -702,32 +709,43 @@ export function DietPage({
                       <div className="mini-avatar">{initials(group.clientName)}</div>
                       <div className="diet-client-title">
                         <b>
-                          {group.clientName}
+                          <span className="diet-client-name-text">{group.clientName}</span>
                           {group.memberId ? <span className="member-chip">{group.memberId}</span> : null}
                         </b>
                         <small>
-                          {group.meals.length} meal{group.meals.length === 1 ? '' : 's'} · {group.confirmedCount} confirmed
+                          {group.meals.length} meal{group.meals.length === 1 ? '' : 's'}
+                          {group.totalCalories > 0 ? ` · ${group.totalCalories} kcal` : ''}
+                          {group.confirmedCount > 0 ? ` · ${group.confirmedCount} done` : ''}
                           {group.dueCount > 0 ? ` · ${group.dueCount} due` : ''}
                         </small>
                       </div>
                       <span className="diet-chevron">
-                        {expanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                        {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                       </span>
                     </button>
                     {group.clientObj && (
                       <button
                         type="button"
-                        className="btn-outline small"
+                        className="btn-outline small diet-client-add-btn"
                         onClick={() => onAddDiet?.(group.clientObj)}
                         title={`Add meals for ${group.clientName}`}
                       >
-                        <Plus size={14} /> Add
+                        <Plus size={13} /> Add
                       </button>
                     )}
                   </div>
 
                   {expanded && (
                     <div className="diet-client-body">
+                      <div className="diet-details-summary">
+                        <span className="diet-detail-chip">Schedule: {group.daySummary}</span>
+                        {group.totalCalories > 0 && (
+                          <span className="diet-detail-chip">Total: {group.totalCalories} kcal</span>
+                        )}
+                        <span className="diet-detail-chip">
+                          Confirmed today: {group.confirmedCount}/{group.meals.length}
+                        </span>
+                      </div>
                       {group.meals.map((meal) => renderDietRow(meal, false))}
                     </div>
                   )}
