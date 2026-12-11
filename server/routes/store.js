@@ -16,7 +16,9 @@ router.use(auth);
 const ALLOWED_CATEGORIES = ['Protein', 'Pre-Workout', 'Creatine & Amino', 'Vitamins', 'Accessories'];
 const ALLOWED_STATUSES = ['pending', 'confirmed', 'delivered', 'cancelled'];
 
-function normalizeProductInput(body = {}, existing = null) {
+const MAX_IMAGE_DATA_URL_LEN = 650000;
+
+function validateAndNormalizeProduct(body = {}, existing = null) {
   const name = body.name !== undefined ? String(body.name).trim() : existing?.name || '';
   const category = ALLOWED_CATEGORIES.includes(body.category)
     ? body.category
@@ -26,16 +28,34 @@ function normalizeProductInput(body = {}, existing = null) {
   const stock = body.stock !== undefined ? Number(body.stock) : Number(existing?.stock ?? 0);
   const description =
     body.description !== undefined ? String(body.description).trim() : existing?.description || '';
+  const rawImage = body.imageUrl !== undefined ? String(body.imageUrl || '').trim() : existing?.imageUrl || '';
   const active = body.active !== undefined ? Boolean(body.active) : existing?.active ?? true;
 
+  if (!name) return { error: 'Product name is required.' };
+  if (!Number.isFinite(price) || price < 0) return { error: 'Valid non-negative price is required.' };
+  if (!Number.isFinite(stock) || stock < 0) return { error: 'Valid non-negative stock is required.' };
+  if (rawImage) {
+    const validHttp = /^https?:\/\/.+/i.test(rawImage) && rawImage.length <= 2048;
+    const validData = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(rawImage);
+    if (!validHttp && !validData) {
+      return { error: 'Product photo must be an uploaded image or http(s) URL.' };
+    }
+    if (rawImage.length > MAX_IMAGE_DATA_URL_LEN) {
+      return { error: 'Product photo is too large. Please upload a smaller photo.' };
+    }
+  }
+
   return {
-    name,
-    category,
-    sizeLabel,
-    price: Number.isFinite(price) && price >= 0 ? Math.round(price * 100) / 100 : NaN,
-    stock: Number.isFinite(stock) && stock >= 0 ? Math.floor(stock) : NaN,
-    description,
-    active,
+    data: {
+      name,
+      category,
+      sizeLabel,
+      price: Math.round(price * 100) / 100,
+      stock: Math.floor(stock),
+      description,
+      imageUrl: rawImage,
+      active,
+    },
   };
 }
 
@@ -64,15 +84,9 @@ router.get('/catalog', async (req, res) => {
 
 router.post('/products', allow('owner', 'trainer', 'superadmin'), async (req, res) => {
   try {
-    const data = normalizeProductInput(req.body);
-    if (!data.name) {
-      return res.status(400).json({ message: 'Product name is required.' });
-    }
-    if (Number.isNaN(data.price)) {
-      return res.status(400).json({ message: 'Valid non-negative price is required.' });
-    }
-    if (Number.isNaN(data.stock)) {
-      return res.status(400).json({ message: 'Valid non-negative stock is required.' });
+    const { data, error } = validateAndNormalizeProduct(req.body);
+    if (error) {
+      return res.status(400).json({ message: error });
     }
 
     const actor = await User.findById(req.user.id).select('name').lean();
@@ -94,15 +108,9 @@ router.patch('/products/:id', allow('owner', 'trainer', 'superadmin'), async (re
     if (!existing) {
       return res.status(404).json({ message: 'Product not found.' });
     }
-    const data = normalizeProductInput(req.body, existing);
-    if (!data.name) {
-      return res.status(400).json({ message: 'Product name is required.' });
-    }
-    if (Number.isNaN(data.price)) {
-      return res.status(400).json({ message: 'Valid non-negative price is required.' });
-    }
-    if (Number.isNaN(data.stock)) {
-      return res.status(400).json({ message: 'Valid non-negative stock is required.' });
+    const { data, error } = validateAndNormalizeProduct(req.body, existing);
+    if (error) {
+      return res.status(400).json({ message: error });
     }
 
     Object.assign(existing, data);

@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2, Clock3, Edit3, Loader2, Package, Plus, QrCode,
-  Search, Settings, ShoppingBag, Trash2, XCircle,
+  Camera, CheckCircle2, Clock3, Edit3, ImagePlus, Loader2, Package, Plus, QrCode,
+  Search, Settings, ShoppingBag, Trash2, X, XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { fmtDate } from '../utils';
@@ -25,8 +25,52 @@ const EMPTY_PRODUCT_FORM = {
   price: '',
   stock: '10',
   description: '',
+  imageUrl: '',
   active: true,
 };
+
+/**
+ * Resizes and compresses a selected product image into a lightweight JPEG data URI
+ * so photos persist across deploys and render quickly on mobile networks.
+ */
+function compressProductPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      reject(new Error('Please choose an image file (JPG, PNG, or WebP).'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file is not a valid image.'));
+      img.onload = () => {
+        const maxSide = 760;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || ''));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL('image/jpeg', 0.8);
+        if (compressed.length > 620000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.6));
+          return;
+        }
+        resolve(compressed);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function GymStorePage({ token, user, onNotify }) {
   const canManage = ['owner', 'trainer', 'superadmin'].includes(user?.role);
@@ -34,6 +78,7 @@ export function GymStorePage({ token, user, onNotify }) {
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState('');
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -54,6 +99,7 @@ export function GymStorePage({ token, user, onNotify }) {
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState('');
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT_FORM);
+  const fileInputRef = useRef(null);
 
   // Store UPI config modal
   const [upiModalOpen, setUpiModalOpen] = useState(false);
@@ -94,12 +140,12 @@ export function GymStorePage({ token, user, onNotify }) {
   }, [products, categoryFilter, search]);
 
   const inStockCount = useMemo(() => products.filter((p) => p.active && Number(p.stock) > 0).length, [products]);
-  const pendingOrdersCount = useMemo(() => orders.filter((o) => o.status === 'pending').length, [orders]);
+  const hasStoreUpi = Boolean(storePayment?.upiId || storePayment?.upiNumber);
 
   const openBuyModal = (product) => {
     setBuyProduct(product);
     setOrderQty(1);
-    setPaymentMethod(storePayment?.upiId || storePayment?.upiNumber ? 'upi' : 'desk');
+    setPaymentMethod(hasStoreUpi ? 'upi' : 'desk');
     setOrderUtr('');
     setOrderNote('');
   };
@@ -150,9 +196,26 @@ export function GymStorePage({ token, user, onNotify }) {
       price: String(product.price ?? ''),
       stock: String(product.stock ?? 0),
       description: product.description || '',
+      imageUrl: product.imageUrl || '',
       active: Boolean(product.active),
     });
     setProductModalOpen(true);
+  };
+
+  const handlePhotoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await compressProductPhoto(file);
+      setProductForm((prev) => ({ ...prev, imageUrl: dataUrl }));
+      onNotify?.('Product photo ready');
+    } catch (err) {
+      onNotify?.(err.message || 'Could not process photo');
+    } finally {
+      setPhotoBusy(false);
+      e.target.value = '';
+    }
   };
 
   const handleSaveProduct = async (e) => {
@@ -166,6 +229,7 @@ export function GymStorePage({ token, user, onNotify }) {
         price: Number(productForm.price),
         stock: Number(productForm.stock || 0),
         description: productForm.description.trim(),
+        imageUrl: productForm.imageUrl.trim(),
         active: Boolean(productForm.active),
       };
 
@@ -255,18 +319,16 @@ export function GymStorePage({ token, user, onNotify }) {
 
   return (
     <div className="store-page">
-      <div className="panel store-hero-panel">
-        <div className="store-hero-row">
-          <div>
-            <span className="upi-badge">
-              <ShoppingBag size={13} />
-              GYM NUTRITION &amp; GEAR
-            </span>
-            <h2 className="store-hero-title">GYM STORE</h2>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              Protein powders, creatine, pre-workout &amp; essentials — order directly via UPI or at the desk.
-            </p>
-          </div>
+      {/* Slim airy store header without heavy stacked stat boxes */}
+      <div className="store-top-header">
+        <div className="store-title-block">
+          <h2 className="store-hero-title">GYM STORE</h2>
+          <p className="store-subtitle">
+            {inStockCount} in stock{hasStoreUpi ? ` · UPI: ${storePayment.upiId || storePayment.upiNumber}` : ' · Order nutrition & gear'}
+          </p>
+        </div>
+
+        {(canConfigureUpi || canManage) && (
           <div className="store-hero-actions">
             {canConfigureUpi && (
               <button
@@ -274,7 +336,7 @@ export function GymStorePage({ token, user, onNotify }) {
                 className="btn-outline"
                 onClick={() => setUpiModalOpen(true)}
               >
-                <QrCode size={15} /> Store UPI Settings
+                <QrCode size={15} /> Store UPI
               </button>
             )}
             {canManage && (
@@ -283,28 +345,7 @@ export function GymStorePage({ token, user, onNotify }) {
               </button>
             )}
           </div>
-        </div>
-
-        <div className="store-kpi-strip">
-          <div className="store-kpi-pill">
-            <Package size={15} />
-            <span><b>{products.length}</b> Total Items</span>
-          </div>
-          <div className="store-kpi-pill">
-            <CheckCircle2 size={15} />
-            <span><b>{inStockCount}</b> In Stock</span>
-          </div>
-          <div className="store-kpi-pill">
-            <Clock3 size={15} />
-            <span><b>{pendingOrdersCount}</b> Pending Orders</span>
-          </div>
-          {(storePayment?.upiId || storePayment?.upiNumber) && (
-            <div className="store-kpi-pill store-kpi-upi">
-              <QrCode size={15} />
-              <span>UPI Ready: <b>{storePayment.upiId || storePayment.upiNumber}</b></span>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -323,7 +364,7 @@ export function GymStorePage({ token, user, onNotify }) {
             className={`store-tab-btn ${viewTab === 'orders' ? 'active' : ''}`}
             onClick={() => setViewTab('orders')}
           >
-            <Clock3 size={14} /> {canManage ? 'All Orders' : 'My Orders'} ({orders.length})
+            <Clock3 size={14} /> {canManage ? 'Orders' : 'My Orders'} ({orders.length})
           </button>
         </div>
 
@@ -331,7 +372,7 @@ export function GymStorePage({ token, user, onNotify }) {
           <div className="search-box store-search-box">
             <Search size={16} />
             <input
-              placeholder="Search protein, creatine, brand…"
+              placeholder="Search protein, creatine…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -341,6 +382,7 @@ export function GymStorePage({ token, user, onNotify }) {
 
       {viewTab === 'catalog' && (
         <>
+          {/* Single-line horizontally scrollable categories to keep top area open */}
           <div className="store-category-row">
             {STORE_CATEGORIES.map((cat) => (
               <button
@@ -360,7 +402,7 @@ export function GymStorePage({ token, user, onNotify }) {
               <h4>No Gym Products Listed Yet</h4>
               <p className="muted">
                 {canManage
-                  ? 'Add protein powder, creatine, pre-workout, or gym accessories for members & trainers to purchase.'
+                  ? 'Add whey protein powder, creatine, pre-workout, or accessories with product photos.'
                   : 'Check back soon — your gym trainer or owner has not added products yet.'}
               </p>
               {canManage && (
@@ -372,59 +414,93 @@ export function GymStorePage({ token, user, onNotify }) {
           ) : (
             <div className="store-product-grid">
               {filteredProducts.map((product) => {
-                const outOfStock = !product.active || Number(product.stock) <= 0;
+                const stock = Number(product.stock || 0);
+                const outOfStock = !product.active || stock <= 0;
                 return (
-                  <div key={product._id} className={`panel store-product-card ${outOfStock ? 'is-muted' : ''}`}>
-                    <div className="store-card-top">
-                      <span className="status-pill neutral">{product.category}</span>
-                      {product.sizeLabel && <span className="store-size-chip">{product.sizeLabel}</span>}
-                      {!product.active && <span className="status-pill danger">Hidden</span>}
-                    </div>
-
-                    <h3 className="store-product-name">{product.name}</h3>
-                    {product.description && (
-                      <p className="store-product-desc">{product.description}</p>
-                    )}
-
-                    <div className="store-card-meta">
-                      <div className="store-price">₹{Number(product.price).toLocaleString('en-IN')}</div>
-                      <span className={`status-pill ${Number(product.stock) > 0 ? 'success' : 'danger'}`}>
-                        {Number(product.stock) > 0 ? `${product.stock} in stock` : 'Out of stock'}
-                      </span>
-                    </div>
-
-                    <div className="store-card-actions">
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={busy || outOfStock}
-                        onClick={() => openBuyModal(product)}
-                        style={{ flex: 1 }}
-                      >
-                        <ShoppingBag size={14} /> {outOfStock ? 'Unavailable' : 'Buy Now'}
-                      </button>
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-outline"
-                            aria-label={`Edit ${product.name}`}
-                            onClick={() => openEditProduct(product)}
-                          >
-                            <Edit3 size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-outline"
-                            aria-label={`Delete ${product.name}`}
-                            onClick={() => handleDeleteProduct(product)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </>
+                  <article
+                    key={product._id}
+                    className={`panel store-product-card ${outOfStock ? 'is-muted' : ''}`}
+                  >
+                    <div
+                      className="store-product-media"
+                      onClick={() => !outOfStock && openBuyModal(product)}
+                      role={outOfStock ? undefined : 'button'}
+                      tabIndex={outOfStock ? undefined : 0}
+                      onKeyDown={(e) => {
+                        if (!outOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          openBuyModal(product);
+                        }
+                      }}
+                    >
+                      {product.imageUrl ? (
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          loading="lazy"
+                          className="store-product-photo"
+                        />
+                      ) : (
+                        <div className="store-photo-placeholder">
+                          <Package size={30} />
+                          <span>{product.category}</span>
+                        </div>
                       )}
+                      <span className="store-media-cat">{product.category}</span>
+                      {!product.active && <span className="store-media-flag">Hidden</span>}
                     </div>
-                  </div>
+
+                    <div className="store-card-body">
+                      <div className="store-card-title-row">
+                        <h3 className="store-product-name">{product.name}</h3>
+                        {product.sizeLabel && <span className="store-size-chip">{product.sizeLabel}</span>}
+                      </div>
+
+                      {product.description && (
+                        <p className="store-product-desc">{product.description}</p>
+                      )}
+
+                      <div className="store-card-footer">
+                        <div className="store-price-group">
+                          <div className="store-price">₹{Number(product.price).toLocaleString('en-IN')}</div>
+                          <span className={`store-stock-note ${stock > 0 ? 'in-stock' : 'out-stock'}`}>
+                            {stock > 0 ? `${stock} in stock` : 'Out of stock'}
+                          </span>
+                        </div>
+
+                        <div className="store-card-actions">
+                          <button
+                            type="button"
+                            className="btn-primary store-buy-btn"
+                            disabled={busy || outOfStock}
+                            onClick={() => openBuyModal(product)}
+                          >
+                            {outOfStock ? 'Sold Out' : 'Buy'}
+                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-outline store-icon-btn"
+                                aria-label={`Edit ${product.name}`}
+                                onClick={() => openEditProduct(product)}
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline store-icon-btn"
+                                aria-label={`Delete ${product.name}`}
+                                onClick={() => handleDeleteProduct(product)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
                 );
               })}
             </div>
@@ -513,12 +589,19 @@ export function GymStorePage({ token, user, onNotify }) {
           close={() => setBuyProduct(null)}
         >
           <form className="form-grid" onSubmit={handlePlaceOrder}>
+            {buyProduct.imageUrl && (
+              <div className="field wide store-modal-banner">
+                <img src={buyProduct.imageUrl} alt={buyProduct.name} className="store-modal-photo" />
+              </div>
+            )}
+
             <div className="field wide store-checkout-summary">
               <div>
                 <strong>{buyProduct.name}</strong>
                 {buyProduct.sizeLabel && <small className="muted" style={{ display: 'block' }}>{buyProduct.sizeLabel}</small>}
+                {buyProduct.description && <small className="muted" style={{ display: 'block', marginTop: 4 }}>{buyProduct.description}</small>}
               </div>
-              <div style={{ textAlign: 'right' }}>
+              <div style={{ textAlign: 'right', flexShrink: 0 }}>
                 <div className="store-price">₹{(Number(buyProduct.price) * orderQty).toLocaleString('en-IN')}</div>
                 <small className="muted">₹{buyProduct.price} × {orderQty}</small>
               </div>
@@ -611,6 +694,57 @@ export function GymStorePage({ token, user, onNotify }) {
           close={() => setProductModalOpen(false)}
         >
           <form className="form-grid" onSubmit={handleSaveProduct}>
+            <div className="field wide">
+              <span>Product Photo (optional)</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={handlePhotoFileChange}
+              />
+
+              <div className="store-upload-box">
+                {productForm.imageUrl ? (
+                  <div className="store-upload-preview-wrap">
+                    <img
+                      src={productForm.imageUrl}
+                      alt="Product preview"
+                      className="store-upload-preview"
+                    />
+                    <div className="store-upload-actions">
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        disabled={photoBusy}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Camera size={14} /> {photoBusy ? 'Processing…' : 'Change Photo'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => setProductForm((p) => ({ ...p, imageUrl: '' }))}
+                      >
+                        <X size={14} /> Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="store-upload-trigger"
+                    disabled={photoBusy}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <ImagePlus size={22} />
+                    <b>{photoBusy ? 'Compressing photo…' : 'Tap to Upload Product Photo'}</b>
+                    <small className="muted">Supports phone gallery / camera JPG, PNG, WebP (auto-compressed)</small>
+                  </button>
+                )}
+              </div>
+            </div>
+
             <label className="field wide">
               <span>Product Name *</span>
               <input
@@ -690,7 +824,7 @@ export function GymStorePage({ token, user, onNotify }) {
               <button type="button" className="btn-outline" onClick={() => setProductModalOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" className="btn-primary" disabled={busy}>
+              <button type="submit" className="btn-primary" disabled={busy || photoBusy}>
                 <CheckCircle2 size={15} /> {busy ? 'Saving…' : editingProductId ? 'Save Changes' : 'Add Product'}
               </button>
             </div>
