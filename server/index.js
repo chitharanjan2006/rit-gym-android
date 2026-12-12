@@ -810,7 +810,7 @@ app.post('/api/owner/subscription/request', auth, allow('owner'), async (req, re
 
 app.get('/api/owner/bootstrap', auth, allow('owner'), async (req, res) => {
   syncExpiryAndWhatsApp().catch(() => {});
-  const [cfg, currentUser, summary, userList, planList, attList, notifItems, whatsappData] = await Promise.all([
+  const [cfg, currentUser, summary, userList, planList, notifItems, whatsappData] = await Promise.all([
     getSystemConfig(),
     User.findById(req.user.id).populate('trainerId', 'name email phone specialty experience trainerCode').lean(),
     buildOwnerSummaryData(req.user.id),
@@ -820,11 +820,6 @@ app.get('/api/owner/bootstrap', auth, allow('owner'), async (req, res) => {
       .sort({ createdAt: -1 })
       .lean(),
     MembershipPlan.find().sort({ durationDays: 1, createdAt: 1 }).lean(),
-    Attendance.find()
-      .sort({ checkIn: -1 })
-      .limit(120)
-      .populate('userId', 'name role memberId trainerCode')
-      .lean(),
     Notification.find(buildNotificationFilter(req.user))
       .populate('senderId', 'name role')
       .populate('relatedClientId', 'name memberId expiryDate')
@@ -848,7 +843,7 @@ app.get('/api/owner/bootstrap', auth, allow('owner'), async (req, res) => {
     summary,
     users: userList.map(safe),
     plans: planList,
-    attendance: attList,
+    attendance: [],
     notifications: notifItems,
     unreadCount: notifItems.filter((n) => !n.read).length,
     whatsappData,
@@ -1079,6 +1074,16 @@ app.get('/api/attendance', auth, async (req, res) => {
       const clientIds = await User.find({ role: 'client', trainerId: req.user.id }).distinct('_id');
       filter = { userId: { $in: [req.user.id, ...clientIds] } };
     }
+  } else if (req.user.role === 'owner' || req.user.role === 'superadmin') {
+    const attToken = String(req.headers['x-attendance-token'] || '');
+    try {
+      const decoded = jwt.verify(attToken, process.env.JWT_SECRET);
+      if (decoded?.scope !== 'attendance_details' || String(decoded?.id) !== String(req.user.id)) {
+        return res.status(403).json({ message: 'Attendance is encrypted. Enter password to unlock details.' });
+      }
+    } catch {
+      return res.status(403).json({ message: 'Attendance is encrypted. Enter password to unlock details.' });
+    }
   }
   const rows = await Attendance.find(filter)
     .sort({ checkIn: -1 })
@@ -1106,12 +1111,21 @@ app.post('/api/attendance/privacy/open', auth, allow('owner', 'superadmin'), asy
     if (!valid) {
       return res.status(401).json({ message: 'Incorrect password. Attendance remains locked.' });
     }
+    const mode = req.body?.mode === 'kiosk' ? 'kiosk' : 'details';
+    const attendanceToken = jwt.sign(
+      { id: req.user.id, role: req.user.role, scope: mode === 'kiosk' ? 'attendance_kiosk' : 'attendance_details' },
+      process.env.JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+    if (mode === 'kiosk') {
+      return res.json({ unlocked: true, mode, attendanceToken });
+    }
     const rows = await Attendance.find({})
       .sort({ checkIn: -1 })
       .limit(180)
       .populate('userId', 'name role memberId trainerCode')
       .lean();
-    res.json({ unlocked: true, attendance: rows });
+    res.json({ unlocked: true, mode, attendanceToken, attendance: rows });
   } catch (err) {
     res.status(500).json({ message: err.message || 'Could not unlock attendance' });
   }

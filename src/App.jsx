@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight, BarChart3, Bell, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight,
-  CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2,
+  CircleUserRound, ClipboardList, Clock3, Crown, Download, Dumbbell, KeyRound, LayoutDashboard, Loader2, Lock,
   LogOut, Menu, MessageCircle, Palette, Plus, Search, Settings, ShieldCheck, ShoppingBag, Trash2, Trophy, UserRoundCog, Users, Utensils, X,
 } from 'lucide-react';
 import { apiRequest, fetchWithTimeout, getApiBaseUrl, getCurrentAppBuildId, getDefaultApiBaseUrl, NGROK_HEADERS, setApiBaseUrl } from './api';
@@ -35,12 +35,32 @@ const AutoMessagesPage = lazy(() => import('./components/AutoMessages').then((m)
 const SuperAdminPage = lazy(() => import('./components/SuperAdmin').then((m) => ({ default: m.SuperAdminPage })));
 const GymStorePage = lazy(() => import('./components/GymStore').then((m) => ({ default: m.GymStorePage })));
 
+const ATTENDANCE_KIOSK_STORAGE_KEY = 'ritMobileAttendanceKioskLock';
+
+const getStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem('ritMobileUser') || 'null');
+  } catch {
+    return null;
+  }
+};
+
+const isAttendanceKioskPersisted = (storedUser, activeToken) => {
+  if (!activeToken || !storedUser || (storedUser.role !== 'owner' && storedUser.role !== 'superadmin')) {
+    return false;
+  }
+  return localStorage.getItem(ATTENDANCE_KIOSK_STORAGE_KEY) === String(storedUser._id || '1');
+};
+
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('ritMobileToken') || '');
-  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('ritMobileUser') || 'null'));
-  const [page, setPage] = useState(() =>
-    JSON.parse(localStorage.getItem('ritMobileUser') || 'null')?.role === 'superadmin' ? 'Command Center' : 'Dashboard'
-  );
+  const [user, setUser] = useState(() => getStoredUser());
+  const [page, setPage] = useState(() => {
+    const storedUser = getStoredUser();
+    const storedToken = localStorage.getItem('ritMobileToken') || '';
+    if (isAttendanceKioskPersisted(storedUser, storedToken)) return 'Attendance';
+    return storedUser?.role === 'superadmin' ? 'Command Center' : 'Dashboard';
+  });
   const [publicConfig, setPublicConfig] = useState({
     maintenanceMode: false,
     maintenanceMessage: '',
@@ -87,9 +107,19 @@ export default function App() {
   const [dueAlertMeal, setDueAlertMeal] = useState(null);
   const [updatePrompt, setUpdatePrompt] = useState(null);
   const [theme, setTheme] = useState(() => getSavedTheme());
-  const [attendanceUnlocked, setAttendanceUnlocked] = useState(false);
+  const [attendanceUnlocked, setAttendanceUnlocked] = useState(() =>
+    isAttendanceKioskPersisted(getStoredUser(), localStorage.getItem('ritMobileToken') || '')
+  );
+  const [attendanceDetailsUnlocked, setAttendanceDetailsUnlocked] = useState(false);
+  const [attendanceDetailsToken, setAttendanceDetailsToken] = useState('');
+  const [attendanceExpandedRole, setAttendanceExpandedRole] = useState(null);
+  const [attendanceExitPrompt, setAttendanceExitPrompt] = useState(null);
+  const [attendanceExitPassword, setAttendanceExitPassword] = useState('');
+  const [attendanceDetailsPrompt, setAttendanceDetailsPrompt] = useState(null);
+  const [attendanceDetailsPassword, setAttendanceDetailsPassword] = useState('');
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [privacyError, setPrivacyError] = useState('');
+  const attendanceDetailsRef = useRef({ unlocked: false, token: '' });
   const alertedMealsRef = useRef(new Set());
   const seenNotifIdsRef = useRef(new Set());
   const notifSeededRef = useRef(false);
@@ -125,6 +155,7 @@ export default function App() {
     localStorage.removeItem('ritMobileToken');
     localStorage.removeItem('ritMobileUser');
     localStorage.removeItem('ritMobileSuperBackup');
+    localStorage.removeItem(ATTENDANCE_KIOSK_STORAGE_KEY);
     setToken('');
     setUser(null);
     setSummary(null);
@@ -141,6 +172,14 @@ export default function App() {
     setWaTarget(null);
     setDueAlertMeal(null);
     setAttendanceUnlocked(false);
+    setAttendanceDetailsUnlocked(false);
+    setAttendanceDetailsToken('');
+    attendanceDetailsRef.current = { unlocked: false, token: '' };
+    setAttendanceExpandedRole(null);
+    setAttendanceExitPrompt(null);
+    setAttendanceExitPassword('');
+    setAttendanceDetailsPrompt(null);
+    setAttendanceDetailsPassword('');
     setPrivacyError('');
     alertedMealsRef.current.clear();
     seenNotifIdsRef.current.clear();
@@ -151,9 +190,41 @@ export default function App() {
     setConfirmState(null);
   };
 
-  const requestLogout = () => {
+  const isAttendanceLockedIn = Boolean(
+    token && (user?.role === 'owner' || user?.role === 'superadmin') && page === 'Attendance' && attendanceUnlocked
+  );
+
+  const openAttendanceExitPrompt = (action) => {
     setProfileMenu(false);
     setMobileOpen(false);
+    setPrivacyError('');
+    setAttendanceExitPassword('');
+    setAttendanceExitPrompt(action);
+  };
+
+  const navigateToPage = (targetPage) => {
+    if (targetPage === page) {
+      setProfileMenu(false);
+      setMobileOpen(false);
+      return;
+    }
+    if (isAttendanceLockedIn && targetPage !== 'Attendance') {
+      openAttendanceExitPrompt({ type: 'page', page: targetPage, label: targetPage });
+      return;
+    }
+    setPage(targetPage);
+    setQuery('');
+    setMobileOpen(false);
+    setProfileMenu(false);
+  };
+
+  const requestLogout = ({ bypassAttendanceGuard = false } = {}) => {
+    setProfileMenu(false);
+    setMobileOpen(false);
+    if (!bypassAttendanceGuard && isAttendanceLockedIn) {
+      openAttendanceExitPrompt({ type: 'logout', label: 'Sign out' });
+      return;
+    }
     setConfirmState({
       title: 'Sign out',
       message: `Are you sure you want to sign out of ${user?.name || 'your account'}?`,
@@ -232,7 +303,14 @@ export default function App() {
         setSummary(b.summary);
         setUsers(b.users || []);
         setPlans(b.plans || []);
-        setAttendance(b.attendance || []);
+        if (attendanceDetailsRef.current.unlocked && attendanceDetailsRef.current.token) {
+          const freshRows = await apiRequest('/attendance', activeToken, {
+            headers: { 'x-attendance-token': attendanceDetailsRef.current.token },
+          }).catch(() => null);
+          if (Array.isArray(freshRows)) setAttendance(freshRows);
+        } else {
+          setAttendance([]);
+        }
         setWorkouts([]);
         setDiets([]);
         setDietLogs([]);
@@ -606,6 +684,21 @@ export default function App() {
     };
   }, [diets, token, user?.role]);
 
+  useEffect(() => {
+    if (!isAttendanceLockedIn) return undefined;
+    if (!window.history.state?.attendanceLock) {
+      window.history.pushState({ attendanceLock: true }, '');
+    }
+    const onPopState = () => {
+      window.history.pushState({ attendanceLock: true }, '');
+      setPrivacyError('');
+      setAttendanceExitPassword('');
+      setAttendanceExitPrompt((prev) => prev || { type: 'page', page: 'Dashboard', label: 'Dashboard' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isAttendanceLockedIn]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -618,6 +711,14 @@ export default function App() {
       localStorage.setItem('ritMobileToken', d.token);
       localStorage.setItem('ritMobileUser', JSON.stringify(d.user));
       localStorage.removeItem('ritMobileSuperBackup');
+      localStorage.removeItem(ATTENDANCE_KIOSK_STORAGE_KEY);
+      attendanceDetailsRef.current = { unlocked: false, token: '' };
+      setAttendanceUnlocked(false);
+      setAttendanceDetailsUnlocked(false);
+      setAttendanceDetailsToken('');
+      setAttendanceExpandedRole(null);
+      setAttendanceExitPrompt(null);
+      setAttendanceDetailsPrompt(null);
       setToken(d.token);
       setUser(d.user);
       setPage(d.user?.role === 'superadmin' ? 'Command Center' : 'Dashboard');
@@ -708,6 +809,14 @@ export default function App() {
       localStorage.setItem('ritMobileToken', d.token);
       localStorage.setItem('ritMobileUser', JSON.stringify(d.user));
       localStorage.removeItem('ritMobileSuperBackup');
+      localStorage.removeItem(ATTENDANCE_KIOSK_STORAGE_KEY);
+      attendanceDetailsRef.current = { unlocked: false, token: '' };
+      setAttendanceUnlocked(false);
+      setAttendanceDetailsUnlocked(false);
+      setAttendanceDetailsToken('');
+      setAttendanceExpandedRole(null);
+      setAttendanceExitPrompt(null);
+      setAttendanceDetailsPrompt(null);
       setToken(d.token);
       setUser(d.user);
       setPage('Command Center');
@@ -863,7 +972,11 @@ export default function App() {
     active: false,
   };
 
-  const openAddClient = (preset = null) => {
+  const openAddClient = (preset = null, { bypassAttendanceGuard = false } = {}) => {
+    if (!bypassAttendanceGuard && isAttendanceLockedIn) {
+      openAttendanceExitPrompt({ type: 'addClient', preset, label: 'Add client' });
+      return;
+    }
     if (!ownerSub.active && clients.length >= (ownerSub.freeClientLimit || 20)) {
       setModal('');
       setSelected(null);
@@ -1105,15 +1218,18 @@ export default function App() {
     setPrivacyBusy(true);
     setPrivacyError('');
     try {
-      const res = await apiRequest('/attendance/privacy/open', token, {
+      await apiRequest('/attendance/privacy/open', token, {
         method: 'POST',
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password, mode: 'kiosk' }),
       });
-      if (Array.isArray(res.attendance)) {
-        setAttendance(res.attendance);
-      }
+      localStorage.setItem(ATTENDANCE_KIOSK_STORAGE_KEY, String(user?._id || '1'));
+      setAttendance([]);
+      setAttendanceDetailsToken('');
+      attendanceDetailsRef.current = { unlocked: false, token: '' };
       setAttendanceUnlocked(true);
-      notify('Attendance page opened');
+      setAttendanceDetailsUnlocked(false);
+      setAttendanceExpandedRole(null);
+      notify('Encrypted Attendance opened · Leaving or viewing details requires password');
       return true;
     } catch (err) {
       setPrivacyError(err.message || 'Incorrect password');
@@ -1123,7 +1239,37 @@ export default function App() {
     }
   };
 
-  const closeAttendanceWithPassword = async (password) => {
+  const unlockAttendanceDetailsWithPassword = async (password, targetRole = 'all') => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      const res = await apiRequest('/attendance/privacy/open', token, {
+        method: 'POST',
+        body: JSON.stringify({ password, mode: 'details' }),
+      });
+      const nextToken = res.attendanceToken || '';
+      attendanceDetailsRef.current = { unlocked: true, token: nextToken };
+      setAttendanceDetailsToken(nextToken);
+      if (Array.isArray(res.attendance)) {
+        setAttendance(res.attendance);
+      }
+      setAttendanceDetailsUnlocked(true);
+      if (targetRole === 'client' || targetRole === 'trainer') {
+        setAttendanceExpandedRole(targetRole);
+      }
+      setAttendanceDetailsPrompt(null);
+      setAttendanceDetailsPassword('');
+      notify('Attendance details unlocked');
+      return true;
+    } catch (err) {
+      setPrivacyError(err.message || 'Incorrect password');
+      return false;
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const closeAttendanceWithPassword = async (password, pendingAction = null) => {
     setPrivacyBusy(true);
     setPrivacyError('');
     try {
@@ -1131,9 +1277,36 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({ password }),
       });
+      localStorage.removeItem(ATTENDANCE_KIOSK_STORAGE_KEY);
+      attendanceDetailsRef.current = { unlocked: false, token: '' };
       setAttendanceUnlocked(false);
-      setPage('Dashboard');
-      notify('Attendance locked & closed for privacy');
+      setAttendanceDetailsUnlocked(false);
+      setAttendanceDetailsToken('');
+      setAttendance([]);
+      setAttendanceExpandedRole(null);
+      setAttendanceDetailsPrompt(null);
+      setAttendanceDetailsPassword('');
+      setAttendanceExitPrompt(null);
+      setAttendanceExitPassword('');
+      const action = pendingAction || { type: 'page', page: 'Dashboard' };
+      if (action.type === 'logout') {
+        notify('Attendance locked');
+        requestLogout({ bypassAttendanceGuard: true });
+      } else if (action.type === 'addClient') {
+        notify('Attendance locked');
+        setPage('Clients');
+        setQuery('');
+        openAddClient(action.preset || null, { bypassAttendanceGuard: true });
+      } else if (action.type === 'theme') {
+        notify('Attendance locked');
+        setPage('Dashboard');
+        setQuery('');
+        setModal('themePicker');
+      } else {
+        setPage(action.page || 'Dashboard');
+        setQuery('');
+        notify('Attendance locked & closed for privacy');
+      }
       return true;
     } catch (err) {
       setPrivacyError(err.message || 'Incorrect password');
@@ -1234,7 +1407,7 @@ export default function App() {
         body: JSON.stringify({ role, code, action: 'auto' }),
       });
       notify(res.message);
-      await loadData();
+      await loadData(token, { silent: true });
       return { ok: true, ...res };
     } catch (err) {
       return {
@@ -1764,111 +1937,143 @@ export default function App() {
   const roleLabel = user.role === 'superadmin' ? 'Super Admin' : user.role === 'owner' ? 'Owner' : user.role === 'trainer' ? 'Trainer' : 'Client';
 
   return (
-    <div className="app-shell">
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-        <div className="sidebar-brand">
-          <div className="brand-mark"><Dumbbell size={20} /></div>
-          <div>
-            <b><span className="orange">GYM</span></b>
-            <small>{roleLabel.toUpperCase()} PORTAL</small>
-          </div>
-          <button className="mobile-close" onClick={() => setMobileOpen(false)} type="button">
-            <X size={18} />
-          </button>
-        </div>
+    <div className={isAttendanceLockedIn ? 'app-shell attendance-kiosk-shell' : 'app-shell'}>
+      {!isAttendanceLockedIn && (
+        <>
+          <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+            <div className="sidebar-brand">
+              <div className="brand-mark"><Dumbbell size={20} /></div>
+              <div>
+                <b><span className="orange">GYM</span></b>
+                <small>{roleLabel.toUpperCase()} PORTAL</small>
+              </div>
+              <button className="mobile-close" onClick={() => setMobileOpen(false)} type="button">
+                <X size={18} />
+              </button>
+            </div>
 
-        <nav className="side-nav">
-          {navItems.map(([label, Icon]) => (
-            <button
-              key={label}
-              className={`nav-item ${page === label ? 'active' : ''}`}
-              onClick={() => {
-                setPage(label);
-                setQuery('');
-                setMobileOpen(false);
-              }}
-              type="button"
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-              {label === 'Notifications' && unreadCount > 0 && <i className="nav-count">{unreadCount}</i>}
-            </button>
-          ))}
-        </nav>
+            <nav className="side-nav">
+              {navItems.map(([label, Icon]) => {
+                const showNavLock = isAttendanceLockedIn && label !== 'Attendance';
+                return (
+                  <button
+                    key={label}
+                    className={`nav-item ${page === label ? 'active' : ''}`}
+                    onClick={() => navigateToPage(label)}
+                    type="button"
+                  >
+                    <Icon size={18} />
+                    <span>{label}</span>
+                    {label === 'Notifications' && unreadCount > 0 && <i className="nav-count">{unreadCount}</i>}
+                    {showNavLock && <Lock size={13} className="nav-lock-icon" />}
+                  </button>
+                );
+              })}
+            </nav>
 
-        <div className="sidebar-bottom">
-          <button className="nav-item logout" onClick={requestLogout} type="button">
-            <LogOut size={18} />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </aside>
+            <div className="sidebar-bottom">
+              <button className="nav-item logout" onClick={() => requestLogout()} type="button">
+                <LogOut size={18} />
+                <span>Sign out</span>
+                {isAttendanceLockedIn && <Lock size={13} className="nav-lock-icon" />}
+              </button>
+            </div>
+          </aside>
 
-      {mobileOpen && <div className="mobile-backdrop" onClick={() => setMobileOpen(false)} />}
+          {mobileOpen && <div className="mobile-backdrop" onClick={() => setMobileOpen(false)} />}
+        </>
+      )}
 
       <main className="main-area">
-        <header className="topbar">
-          <div className="top-left">
-            <button className="menu-btn" onClick={() => setMobileOpen(true)} type="button">
-              <Menu size={22} />
-            </button>
-            <div className="breadcrumb">
-              {roleLabel} <ChevronRight size={14} /> <b>{page}</b>
+        {isAttendanceLockedIn ? (
+          <header className="topbar attendance-kiosk-topbar">
+            <div className="top-left">
+              <div className="brand-mark"><Dumbbell size={18} /></div>
+              <div className="att-kiosk-title">
+                <b><span className="orange">GYM</span></b>
+                <span className="att-kiosk-pill"><Lock size={11} /> ENCRYPTED ATTENDANCE</span>
+              </div>
             </div>
-          </div>
-
-          <div className="top-actions">
-            {isAdmin && (
+            <div className="top-actions">
               <button
                 className="btn-primary small"
-                onClick={() => openAddClient()}
+                onClick={() => openAttendanceExitPrompt({ type: 'page', page: 'Dashboard', label: 'Dashboard' })}
                 type="button"
               >
-                <Plus size={15} /> Add client
+                <Lock size={14} /> Leave Attendance
               </button>
-            )}
-            <button
-              className="icon-btn"
-              onClick={() => setModal('themePicker')}
-              title="Color Theme"
-              type="button"
-            >
-              <Palette size={18} />
-            </button>
-            <button
-              className="icon-btn"
-              onClick={() => setPage('Notifications')}
-              title="Notifications"
-              type="button"
-            >
-              <Bell size={19} />
-              {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
-            </button>
-            <div className="profile-wrap">
-              <button className="profile-button" onClick={() => setProfileMenu(!profileMenu)} type="button">
-                <div className="avatar">{initials(user.name)}</div>
-                <span>
-                  <b>{user.name}</b>
-                  <small>{roleLabel}</small>
-                </span>
-                <ChevronDown size={14} />
-              </button>
-              {profileMenu && (
-                <div className="profile-dropdown">
-                  <button onClick={() => { setPage('My Profile'); setProfileMenu(false); }} type="button">
-                    <CircleUserRound size={16} /> My profile
-                  </button>
-                  <button onClick={requestLogout} type="button">
-                    <LogOut size={16} /> Sign out
-                  </button>
-                </div>
-              )}
             </div>
-          </div>
-        </header>
+          </header>
+        ) : (
+          <header className="topbar">
+            <div className="top-left">
+              <button className="menu-btn" onClick={() => setMobileOpen(true)} type="button">
+                <Menu size={22} />
+              </button>
+              <div className="breadcrumb">
+                {roleLabel} <ChevronRight size={14} /> <b>{page}</b>
+              </div>
+            </div>
+
+            <div className="top-actions">
+              {isAdmin && (
+                <button
+                  className="btn-primary small"
+                  onClick={() => openAddClient()}
+                  type="button"
+                >
+                  <Plus size={15} /> Add client
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                onClick={() => {
+                  if (isAttendanceLockedIn) {
+                    openAttendanceExitPrompt({ type: 'theme', label: 'Color Theme' });
+                    return;
+                  }
+                  setModal('themePicker');
+                }}
+                title="Color Theme"
+                type="button"
+              >
+                <Palette size={18} />
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => navigateToPage('Notifications')}
+                title="Notifications"
+                type="button"
+              >
+                <Bell size={19} />
+                {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
+              </button>
+              <div className="profile-wrap">
+                <button className="profile-button" onClick={() => setProfileMenu(!profileMenu)} type="button">
+                  <div className="avatar">{initials(user.name)}</div>
+                  <span>
+                    <b>{user.name}</b>
+                    <small>{roleLabel}</small>
+                  </span>
+                  <ChevronDown size={14} />
+                </button>
+                {profileMenu && (
+                  <div className="profile-dropdown">
+                    <button onClick={() => navigateToPage('My Profile')} type="button">
+                      <CircleUserRound size={16} /> My profile
+                    </button>
+                    <button onClick={() => requestLogout()} type="button">
+                      <LogOut size={16} /> Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+        )}
 
         <div className="page-content page-enter" key={page}>
-          {publicConfig?.bannerActive && publicConfig?.bannerText && (
+          {!isAttendanceLockedIn && publicConfig?.bannerActive && publicConfig?.bannerText && (
             <div className="sys-announcement-bar">
               <span>{publicConfig.bannerText}</span>
             </div>
@@ -2058,13 +2263,30 @@ export default function App() {
 
           {isAdmin && page === 'Attendance' && (
             <AttendancePage
-              attendance={attendanceUnlocked ? attendance : []}
+              attendance={attendanceUnlocked && attendanceDetailsUnlocked ? attendance : []}
               unlocked={attendanceUnlocked}
+              detailsUnlocked={attendanceDetailsUnlocked}
+              expandedRoleHint={attendanceExpandedRole}
+              onConsumeExpandedRoleHint={() => setAttendanceExpandedRole(null)}
               privacyBusy={privacyBusy}
               privacyError={privacyError}
               customPrivacyPassword={Boolean(publicConfig?.attendancePrivacyCustomPassword)}
               onUnlockAttendance={unlockAttendanceWithPassword}
-              onCloseAttendance={closeAttendanceWithPassword}
+              onRequestUnlockDetails={(targetRole = 'all') => {
+                setPrivacyError('');
+                setAttendanceDetailsPassword('');
+                setAttendanceDetailsPrompt({ role: targetRole });
+              }}
+              onLockDetails={() => {
+                attendanceDetailsRef.current = { unlocked: false, token: '' };
+                setAttendanceDetailsUnlocked(false);
+                setAttendanceDetailsToken('');
+                setAttendance([]);
+                setAttendanceExpandedRole(null);
+                notify('Attendance details locked');
+              }}
+              onCancelGate={() => navigateToPage(user?.role === 'superadmin' ? 'Command Center' : 'Dashboard')}
+              onRequestCloseAttendance={() => openAttendanceExitPrompt({ type: 'page', page: 'Dashboard', label: 'Dashboard' })}
               onSetPrivacyPassword={saveAttendancePrivacyPassword}
               onMarkUser={handleMarkAttendance}
               onIdAttendance={handleOwnerIdAttendance}
@@ -2265,13 +2487,13 @@ export default function App() {
         </div>
       </main>
 
-      {bottomTabs.length > 0 && (
+      {!isAttendanceLockedIn && bottomTabs.length > 0 && (
         <nav className="bottom-nav visible-mobile">
           {bottomTabs.map(([targetPage, shortLabel, Icon]) => (
             <button
               key={targetPage}
               className={page === targetPage ? 'active' : ''}
-              onClick={() => { setPage(targetPage); setQuery(''); }}
+              onClick={() => navigateToPage(targetPage)}
               type="button"
             >
               <Icon size={19} />
@@ -2282,7 +2504,9 @@ export default function App() {
         </nav>
       )}
 
-      {modal === 'clientForm' && (
+      {!isAttendanceLockedIn && (
+        <>
+          {modal === 'clientForm' && (
         <ClientFormModal
           initial={selected}
           trainers={trainers}
@@ -2446,9 +2670,115 @@ export default function App() {
           busy={busy}
         />
       )}
+        </>
+      )}
 
-      {updateModalEl}
-      {themeModalEl}
+      {attendanceDetailsPrompt && (
+        <Modal
+          title="Unlock Others' Attendance Details"
+          close={() => {
+            setAttendanceDetailsPrompt(null);
+            setAttendanceDetailsPassword('');
+            setPrivacyError('');
+          }}
+        >
+          <form
+            className="form-grid"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await unlockAttendanceDetailsWithPassword(attendanceDetailsPassword, attendanceDetailsPrompt.role);
+            }}
+          >
+            <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
+              Enter your {publicConfig?.attendancePrivacyCustomPassword ? 'Attendance Privacy Password' : 'Account Password'} to view clients&apos; and trainers&apos; check-in / check-out details.
+            </p>
+            <label className="field wide">
+              <span>Password</span>
+              <input
+                type="password"
+                value={attendanceDetailsPassword}
+                onChange={(e) => setAttendanceDetailsPassword(e.target.value)}
+                placeholder="Enter password to view details"
+                required
+                autoFocus
+              />
+            </label>
+            {privacyError && <p className="error-text field wide">{privacyError}</p>}
+            <div className="form-actions">
+              <button
+                className="btn-outline"
+                onClick={() => {
+                  setAttendanceDetailsPrompt(null);
+                  setAttendanceDetailsPassword('');
+                  setPrivacyError('');
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button className="btn-primary" disabled={privacyBusy} type="submit">
+                <Lock size={14} /> {privacyBusy ? 'Unlocking…' : 'Unlock Details'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {attendanceExitPrompt && (
+        <Modal
+          title="Password Required to Leave Attendance"
+          close={() => {
+            setAttendanceExitPrompt(null);
+            setAttendanceExitPassword('');
+            setPrivacyError('');
+          }}
+        >
+          <form
+            className="form-grid"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await closeAttendanceWithPassword(attendanceExitPassword, attendanceExitPrompt);
+            }}
+          >
+            <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
+              {attendanceExitPrompt.type === 'logout'
+                ? 'Signing out from Attendance is locked for privacy. Enter your password to continue.'
+                : `Going outside Attendance to "${attendanceExitPrompt.label || 'another page'}" is locked for privacy. Enter your password to leave.`}
+            </p>
+            <label className="field wide">
+              <span>Password</span>
+              <input
+                type="password"
+                value={attendanceExitPassword}
+                onChange={(e) => setAttendanceExitPassword(e.target.value)}
+                placeholder="Enter password to leave Attendance"
+                required
+                autoFocus
+              />
+            </label>
+            {privacyError && <p className="error-text field wide">{privacyError}</p>}
+            <div className="form-actions">
+              <button
+                className="btn-outline"
+                onClick={() => {
+                  setAttendanceExitPrompt(null);
+                  setAttendanceExitPassword('');
+                  setPrivacyError('');
+                }}
+                type="button"
+              >
+                Stay on Attendance
+              </button>
+              <button className="btn-primary" disabled={privacyBusy} type="submit">
+                <Lock size={14} /> {privacyBusy ? 'Verifying…' : 'Verify & Leave'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {!isAttendanceLockedIn && updateModalEl}
+      {!isAttendanceLockedIn && themeModalEl}
       {toast && <div className="toast"><CheckCircle2 size={17} /> {toast}</div>}
     </div>
   );

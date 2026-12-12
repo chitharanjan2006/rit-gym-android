@@ -395,11 +395,41 @@ a { color: inherit; }
   font-weight: 800;
   animation: bellNudge 3.6s ease-in-out infinite;
 }
+.nav-lock-icon {
+  color: var(--muted);
+  opacity: 0.72;
+  flex-shrink: 0;
+}
 
 .sidebar-bottom { padding-top: 12px; border-top: 1px solid var(--line); }
 .logout { margin-bottom: 5px; }
 
 .main-area { margin-left: 212px; min-height: 100vh; min-height: 100dvh; }
+.attendance-kiosk-shell .main-area { margin-left: 0; }
+.attendance-kiosk-topbar { gap: 12px; }
+.attendance-kiosk-topbar .top-left { gap: 10px; }
+.att-kiosk-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.att-kiosk-title b {
+  font: 400 18px/1 var(--font-heading);
+  letter-spacing: 1px;
+}
+.att-kiosk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 700 10px var(--font-display);
+  letter-spacing: 0.9px;
+  background: rgba(var(--accent-rgb), 0.16);
+  border: 1px solid var(--line-red);
+  color: var(--red-bright);
+}
 .topbar {
   min-height: calc(64px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) 24px 0;

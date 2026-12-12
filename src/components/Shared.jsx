@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, Bell, BellRing, CalendarCheck, Check, CheckCircle2,
   Dumbbell, Edit3, Eye, Flame, Lock, LogOut, MessageCircle, Send, Target, Trash2, TrendingUp, UserRound, Users, X,
@@ -743,6 +743,10 @@ function AttendanceColumn({
   expectedLength,
   history = [],
   todayCount,
+  detailsUnlocked = false,
+  autoExpandDetails = false,
+  onConsumeAutoExpand,
+  onRequestUnlockDetails,
   onIdAttendance,
   onMarkUser,
   busy = false,
@@ -751,6 +755,23 @@ function AttendanceColumn({
   const [feedback, setFeedback] = useState(null);
   const [showDetails, setShowDetails] = useState(false);
   const isTrainer = role === 'trainer';
+
+  useEffect(() => {
+    if (!detailsUnlocked) {
+      setShowDetails(false);
+      return;
+    }
+    if (autoExpandDetails) {
+      setShowDetails(true);
+      onConsumeAutoExpand?.();
+    }
+  }, [detailsUnlocked, autoExpandDetails, onConsumeAutoExpand]);
+
+  useEffect(() => {
+    if (!feedback) return undefined;
+    const timer = setTimeout(() => setFeedback(null), 6000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -794,7 +815,9 @@ function AttendanceColumn({
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
-        <span className="status-pill neutral">{todayCount} today</span>
+        <span className="status-pill neutral">
+          {detailsUnlocked ? `${todayCount} today` : <><Lock size={11} /> Locked</>}
+        </span>
       </div>
 
       <form className="attendance-id-box" onSubmit={handleSubmit}>
@@ -850,14 +873,22 @@ function AttendanceColumn({
 
       <button
         className="btn-outline full small attendance-details-toggle"
-        onClick={() => setShowDetails((prev) => !prev)}
+        onClick={() => {
+          if (!detailsUnlocked) {
+            onRequestUnlockDetails?.(role);
+            return;
+          }
+          setShowDetails((prev) => !prev);
+        }}
         type="button"
       >
-        <Eye size={14} />
-        {showDetails ? 'Hide check-in / check-out details' : `Check-in / Check-out details (${history.length})`}
+        {detailsUnlocked ? <Eye size={14} /> : <Lock size={14} />}
+        {detailsUnlocked
+          ? (showDetails ? 'Hide check-in / check-out details' : `Check-in / Check-out details (${history.length})`)
+          : 'Check-in / Check-out details (Password required)'}
       </button>
 
-      {showDetails && (
+      {detailsUnlocked && showDetails && (
         <div className="attendance-subblock">
           <div className="attendance-subhead">
             <span>{isTrainer ? 'Trainer' : 'Client'} check-in / check-out details</span>
@@ -913,22 +944,32 @@ function AttendanceColumn({
 export function AttendancePage({
   attendance = [],
   unlocked = false,
+  detailsUnlocked = false,
+  expandedRoleHint = null,
+  onConsumeExpandedRoleHint,
   privacyBusy = false,
   privacyError = '',
   customPrivacyPassword = false,
   onUnlockAttendance,
-  onCloseAttendance,
+  onCancelGate,
+  onRequestUnlockDetails,
+  onLockDetails,
+  onRequestCloseAttendance,
   onSetPrivacyPassword,
   onMarkUser,
   onIdAttendance,
   busy = false,
 }) {
   const [openPassword, setOpenPassword] = useState('');
-  const [closeModalOpen, setCloseModalOpen] = useState(false);
-  const [closePassword, setClosePassword] = useState('');
   const [setPwdOpen, setSetPwdOpen] = useState(false);
   const [curPwd, setCurPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
+
+  useEffect(() => {
+    if (!unlocked || !detailsUnlocked) {
+      setSetPwdOpen(false);
+    }
+  }, [unlocked, detailsUnlocked]);
 
   if (!unlocked) {
     const handleOpenSubmit = async (e) => {
@@ -945,7 +986,7 @@ export function AttendancePage({
         <h3>Attendance Page Locked</h3>
         <p>
           For member privacy, check-in details, IDs, and attendance logs are encrypted behind your{' '}
-          {customPrivacyPassword ? 'Attendance Privacy Password' : 'Account Password'}. Enter password to open.
+          {customPrivacyPassword ? 'Attendance Privacy Password' : 'Account Password'}. Enter password to open. Once inside, viewing others&apos; details or leaving Attendance also requires password.
         </p>
         <form onSubmit={handleOpenSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <input
@@ -969,6 +1010,11 @@ export function AttendancePage({
           <button className="btn-primary full" disabled={privacyBusy} type="submit">
             <Lock size={15} /> {privacyBusy ? 'Unlocking…' : 'Open Attendance Page'}
           </button>
+          {onCancelGate && (
+            <button className="btn-outline full" onClick={onCancelGate} disabled={privacyBusy} type="button">
+              Back to Dashboard
+            </button>
+          )}
         </form>
       </div>
     );
@@ -979,15 +1025,6 @@ export function AttendancePage({
   const trainerLogs = attendance.filter((a) => a.role === 'trainer');
   const clientTodayCount = todayRows.filter((a) => a.role !== 'trainer').length;
   const trainerTodayCount = todayRows.filter((a) => a.role === 'trainer').length;
-
-  const handleCloseSubmit = async (e) => {
-    e.preventDefault();
-    const ok = await onCloseAttendance?.(closePassword);
-    if (ok) {
-      setClosePassword('');
-      setCloseModalOpen(false);
-    }
-  };
 
   const handleSetPwdSubmit = async (e) => {
     e.preventDefault();
@@ -1003,19 +1040,31 @@ export function AttendancePage({
     <>
       <div className="att-privacy-bar">
         <div>
-          <b>Attendance Page Unlocked</b>
-          <small>Protected by privacy lock · Re-enter password to close and hide attendance</small>
+          <b>{detailsUnlocked ? 'Attendance Details Unlocked' : 'Attendance Kiosk Protected'}</b>
+          <small>
+            {detailsUnlocked
+              ? 'Others’ check-in / check-out details are visible · Leaving Attendance still requires password'
+              : 'ID check-in is active · Going outside or seeing others’ details requires password'}
+          </small>
         </div>
         <div className="row-actions" style={{ flexWrap: 'wrap' }}>
-          <button className="btn-outline small" onClick={() => setSetPwdOpen(true)} type="button">
-            Privacy Password
-          </button>
+          {detailsUnlocked ? (
+            <>
+              <button className="btn-outline small" onClick={() => onLockDetails?.()} type="button">
+                <Lock size={14} /> Hide &amp; Lock Details
+              </button>
+              <button className="btn-outline small" onClick={() => setSetPwdOpen(true)} type="button">
+                Privacy Password
+              </button>
+            </>
+          ) : (
+            <button className="btn-outline small" onClick={() => onRequestUnlockDetails?.('all')} type="button">
+              <Eye size={14} /> View Details
+            </button>
+          )}
           <button
             className="btn-primary small"
-            onClick={() => {
-              setClosePassword('');
-              setCloseModalOpen(true);
-            }}
+            onClick={() => onRequestCloseAttendance?.()}
             type="button"
           >
             <Lock size={14} /> Close &amp; Lock Attendance
@@ -1027,8 +1076,8 @@ export function AttendancePage({
         <StatCard
           item={{
             label: "Today's check-ins",
-            value: todayRows.length,
-            change: 'Clients + trainers',
+            value: detailsUnlocked ? todayRows.length : '••',
+            change: detailsUnlocked ? 'Clients + trainers' : 'Locked · Password required',
             icon: CheckCircle2,
           }}
           index={0}
@@ -1036,8 +1085,8 @@ export function AttendancePage({
         <StatCard
           item={{
             label: 'Active in gym',
-            value: attendance.filter((a) => !a.checkOut).length,
-            change: 'Not checked out',
+            value: detailsUnlocked ? attendance.filter((a) => !a.checkOut).length : '••',
+            change: detailsUnlocked ? 'Not checked out' : 'Locked · Password required',
             icon: CalendarCheck,
           }}
           index={1}
@@ -1045,8 +1094,8 @@ export function AttendancePage({
         <StatCard
           item={{
             label: 'Clients today',
-            value: clientTodayCount,
-            change: 'Member check-ins',
+            value: detailsUnlocked ? clientTodayCount : '••',
+            change: detailsUnlocked ? 'Member check-ins' : 'Locked · Password required',
             icon: Users,
           }}
           index={2}
@@ -1054,8 +1103,8 @@ export function AttendancePage({
         <StatCard
           item={{
             label: 'Trainers today',
-            value: trainerTodayCount,
-            change: 'Coach check-ins',
+            value: detailsUnlocked ? trainerTodayCount : '••',
+            change: detailsUnlocked ? 'Coach check-ins' : 'Locked · Password required',
             icon: Activity,
           }}
           index={3}
@@ -1068,8 +1117,12 @@ export function AttendancePage({
           title="Clients Attendance"
           subtitle="Enter a 3-digit Member ID to mark attendance"
           expectedLength={3}
-          history={clientLogs}
+          history={detailsUnlocked ? clientLogs : []}
           todayCount={clientTodayCount}
+          detailsUnlocked={detailsUnlocked}
+          autoExpandDetails={expandedRoleHint === 'client'}
+          onConsumeAutoExpand={onConsumeExpandedRoleHint}
+          onRequestUnlockDetails={onRequestUnlockDetails}
           onIdAttendance={onIdAttendance}
           onMarkUser={onMarkUser}
           busy={busy}
@@ -1079,38 +1132,17 @@ export function AttendancePage({
           title="Trainers Attendance"
           subtitle="Enter a 4-digit Trainer ID to mark attendance"
           expectedLength={4}
-          history={trainerLogs}
+          history={detailsUnlocked ? trainerLogs : []}
           todayCount={trainerTodayCount}
+          detailsUnlocked={detailsUnlocked}
+          autoExpandDetails={expandedRoleHint === 'trainer'}
+          onConsumeAutoExpand={onConsumeExpandedRoleHint}
+          onRequestUnlockDetails={onRequestUnlockDetails}
           onIdAttendance={onIdAttendance}
           onMarkUser={onMarkUser}
           busy={busy}
         />
       </div>
-
-      {closeModalOpen && (
-        <Modal title="Close & Lock Attendance Page" close={() => setCloseModalOpen(false)}>
-          <form className="form-grid" onSubmit={handleCloseSubmit}>
-            <p className="confirm-copy field wide" style={{ marginBottom: 4 }}>
-              Enter your password to lock and close the Attendance page for privacy.
-            </p>
-            <Field
-              label="Password"
-              type="password"
-              value={closePassword}
-              onChange={setClosePassword}
-              placeholder="Enter password to close"
-              required
-            />
-            {privacyError && <p className="error-text field wide">{privacyError}</p>}
-            <div className="form-actions">
-              <button className="btn-outline" onClick={() => setCloseModalOpen(false)} type="button">Cancel</button>
-              <button className="btn-primary" disabled={privacyBusy} type="submit">
-                <Lock size={14} /> {privacyBusy ? 'Locking…' : 'Lock & Close'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
 
       {setPwdOpen && (
         <Modal title="Attendance Privacy Password" close={() => setSetPwdOpen(false)}>
